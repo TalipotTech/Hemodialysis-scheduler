@@ -6,6 +6,7 @@ public class PatientTreatmentHistory
     public Patient? PatientInfo { get; set; }
     public List<TreatmentSessionSummary> Sessions { get; set; } = new();
     public TreatmentStatistics? Statistics { get; set; }
+    public Repositories.SessionStats? SessionStats { get; set; }
 }
 
 // Individual Treatment Session with all related data
@@ -149,6 +150,9 @@ public class TreatmentSessionSummary
     // Status
     public bool IsDischarged { get; set; }
     public bool? IsMovedToHistory { get; set; }
+    public bool IsMissed { get; set; }
+    public string? MissedReason { get; set; }
+    public string? MissedNotes { get; set; }
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

@@ -133,6 +133,27 @@ export const routes: Routes = [
     data: { roles: ['Admin', 'HOD', 'Doctor', 'Nurse', 'Technician'], breadcrumb: 'Shift Schedule' }
   },
   {
+    path: 'admin/staffing-status',
+    loadComponent: () => import('./components/shift-schedule/shift-schedule.component').then(m => m.ShiftScheduleComponent),
+    canActivate: [authGuard],
+    data: { roles: ['Admin', 'HOD', 'Doctor', 'Nurse', 'Technician'], breadcrumb: 'Staffing Status' }
+  },
+  {
+    path: 'unauthorized',
+    loadComponent: () => import('./features/auth/login/login').then(m => m.Login),
+    data: { breadcrumb: 'Access Denied' }
+  },
+  {
+    path: 'upgrade',
+    redirectTo: '/login',
+    pathMatch: 'full'
+  },
+  {
+    path: 'subscription-expired',
+    redirectTo: '/login',
+    pathMatch: 'full'
+  },
+  {
     path: 'admin/system-settings',
     loadComponent: () => import('./components/system-settings/system-settings.component').then(m => m.SystemSettingsComponent),
     canActivate: [authGuard],

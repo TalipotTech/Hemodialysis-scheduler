@@ -18,6 +18,7 @@ import { PatientService } from '../../../core/services/patient.service';
 import { StaffManagementService } from '../../../services/staff-management.service';
 import { SystemSettingsService } from '../../../services/system-settings.service';
 import { AIService } from '../../../services/ai.service';
+import { environment } from '../../../../environments/environment.development';
 
 @Component({
   selector: 'app-hd-session-form',
@@ -294,7 +295,7 @@ export class HdSessionFormComponent implements OnInit {
     // Call the new HD Schedule API endpoint
     const apiUrl = '/api/hdschedule';
     
-    fetch(`http://localhost:5000${apiUrl}`, {
+    fetch(`${environment.apiUrl}${apiUrl}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

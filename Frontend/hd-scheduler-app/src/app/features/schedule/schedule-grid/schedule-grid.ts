@@ -3,6 +3,7 @@ import { CommonModule, Location } from '@angular/common';
 import { Router, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { MatIconModule } from '@angular/material/icon';
+import { MatDialog } from '@angular/material/dialog';
 import { FormsModule } from '@angular/forms';
 // Syncfusion imports
 import { GridModule, PageService, SortService, FilterService, ToolbarService } from '@syncfusion/ej2-angular-grids';
@@ -16,6 +17,7 @@ import { ReservationService } from '../../../core/services/reservation.service';
 import { DailyScheduleResponse, SlotSchedule, BedStatus } from '../../../core/models/schedule.model';
 import { ApiResponse } from '../../../core/models/user.model';
 import { BedFormatterService } from '../../../services/bed-formatter.service';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
 
 @Component({
   selector: 'app-schedule-grid',
@@ -70,6 +72,7 @@ export class ScheduleGrid implements OnInit, OnDestroy {
     private scheduleService: ScheduleService,
     private reservationService: ReservationService,
     private bedFormatter: BedFormatterService,
+    private dialog: MatDialog,
     private location: Location,
     private router: Router
   ) {
@@ -173,8 +176,11 @@ export class ScheduleGrid implements OnInit, OnDestroy {
     
     this.scheduleService.getDailySchedule(this.selectedDate).subscribe({
       next: (response: any) => {
+        console.log('📦 Schedule API Response:', response);
         if (response.success && response.data) {
           this.schedule = response.data;
+          console.log('✅ Schedule loaded:', this.schedule);
+          console.log('🚨 Unassigned patients:', this.schedule?.unassignedPreScheduled);
         } else {
           this.errorMessage = response.message || 'Failed to load schedule';
           console.error('❌ Schedule load failed:', this.errorMessage);
@@ -277,9 +283,9 @@ export class ScheduleGrid implements OnInit, OnDestroy {
       case 'occupied':
         return this.showOccupied;
       case 'pre-scheduled':
-        return this.showOccupied; // Use same filter as occupied
+        return this.showReserved; // Pre-scheduled should use showReserved filter
       case 'completed':
-        return this.showOccupied; // Show completed sessions with occupied filter
+        return this.showCompleted; // Completed sessions should use showCompleted filter
       case 'reserved':
         return this.showReserved;
       default:
@@ -497,7 +503,28 @@ export class ScheduleGrid implements OnInit, OnDestroy {
   }
   
   onQuickAssign(slotId: number, bedNumber: number): void {
-    this.showToast('Quick assign feature - Coming soon! Navigate to Patient Management to assign a patient.', 'Information');
+    // Check if there are unassigned patients that can be assigned to this bed
+    if (this.schedule?.unassignedPreScheduled && this.schedule.unassignedPreScheduled.length > 0) {
+      const patientNames = this.schedule.unassignedPreScheduled.map(
+        (s: any) => `• ${s.patient?.name || 'Unknown'} (MRN: ${s.patient?.mrn || 'N/A'})`
+      ).join('\n');
+      
+      this.showToast(
+        `${this.schedule.unassignedPreScheduled.length} patients awaiting bed assignment. ` +
+        `Click "Assign Bed" below to assign a patient to Bed ${bedNumber}.`, 
+        'Information'
+      );
+      
+      // Scroll to the unassigned section
+      setTimeout(() => {
+        const unassignedSection = document.querySelector('.unassigned-section');
+        if (unassignedSection) {
+          unassignedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 300);
+    } else {
+      this.showToast('No patients awaiting bed assignment. Go to Patient Management to schedule a new session.', 'Information');
+    }
   }
   
   confirmSuggestedSession(slotId: number, bedNumber: number): void {
@@ -512,61 +539,71 @@ export class ScheduleGrid implements OnInit, OnDestroy {
     const patientName = bed.patient?.name || 'Unknown';
     const scheduleId = bed.scheduleId;
     
-    // Confirm activation
-    if (!confirm(`Activate ${patientName} and start dialysis treatment?`)) {
-      return;
-    }
-    
-    // For real scheduleId (not auto-generated 0), activate using ReservationService
-    if (scheduleId && scheduleId > 0) {
-      // Use the same activation method as Patient List for consistency
-      this.reservationService.activateReservedPatient(patientId).subscribe({
-        next: (response) => {
-          if (response.success) {
-            this.showToast(`${patientName} activated - Treatment started`, 'Success');
-            
-            // Reload schedule to show updated status (occupied/red)
-            setTimeout(() => {
-              this.loadSchedule();
-            }, 300);
-          } else {
-            this.showToast('Failed to activate patient', 'Error');
+    // Confirm activation via dialog
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Activate Patient',
+        message: `Activate ${patientName} and start dialysis treatment?`,
+        confirmText: 'Activate',
+        icon: 'play_circle',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
+      // For real scheduleId (not auto-generated 0), activate using ReservationService
+      if (scheduleId && scheduleId > 0) {
+        // Use the same activation method as Patient List for consistency
+        this.reservationService.activateReservedPatient(patientId).subscribe({
+          next: (response) => {
+            if (response.success) {
+              this.showToast(`${patientName} activated - Treatment started`, 'Success');
+              
+              // Reload schedule to show updated status (occupied/red)
+              setTimeout(() => {
+                this.loadSchedule();
+              }, 300);
+            } else {
+              this.showToast('Failed to activate patient', 'Error');
+            }
+          },
+          error: (error) => {
+            const errorMsg = error.error?.message || error.message || 'Failed to activate patient';
+            this.showToast(errorMsg, 'Error');
           }
-        },
-        error: (error) => {
-          const errorMsg = error.error?.message || error.message || 'Failed to activate patient';
-          this.showToast(errorMsg, 'Error');
-        }
-      });
-    } else {
-      // Auto-generated (scheduleId === 0): Create the session first, then activate it
-      const scheduleData = {
-        patientId: patientId,
-        sessionDate: this.selectedDate.toISOString().split('T')[0],
-        slotId: slotId,
-        bedNumber: bedNumber,
-        sessionStatus: 'In Progress' // Set to In Progress directly (occupied/red)
-      };
-      
-      // Create the session using createHDSession
-      this.scheduleService.createHDSession(scheduleData).subscribe({
-        next: (response: ApiResponse<number>) => {
-          if (response.success && response.data) {
-            this.showToast(`${patientName} activated - Treatment started`, 'Success');
-            
-            // Reload schedule to show the new session with red (occupied) status
-            setTimeout(() => {
-              this.loadSchedule();
-            }, 300);
-          } else {
-            this.showToast('Failed to create session', 'Error');
+        });
+      } else {
+        // Auto-generated (scheduleId === 0): Create the session first, then activate it
+        const scheduleData = {
+          patientId: patientId,
+          sessionDate: this.selectedDate.toISOString().split('T')[0],
+          slotId: slotId,
+          bedNumber: bedNumber,
+          sessionStatus: 'In Progress' // Set to In Progress directly (occupied/red)
+        };
+        
+        // Create the session using createHDSession
+        this.scheduleService.createHDSession(scheduleData).subscribe({
+          next: (response: ApiResponse<number>) => {
+            if (response.success && response.data) {
+              this.showToast(`${patientName} activated - Treatment started`, 'Success');
+              
+              // Reload schedule to show the new session with red (occupied) status
+              setTimeout(() => {
+                this.loadSchedule();
+              }, 300);
+            } else {
+              this.showToast('Failed to create session', 'Error');
+            }
+          },
+          error: (error: any) => {
+            this.showToast('Error creating session', 'Error');
           }
-        },
-        error: (error: any) => {
-          this.showToast('Error creating session', 'Error');
-        }
-      });
-    }
+        });
+      }
+    });
   }
   
   completeActiveSession(bed: any): void {
@@ -578,21 +615,31 @@ export class ScheduleGrid implements OnInit, OnDestroy {
     const scheduleId = bed.scheduleId;
     const patientName = bed.patient?.name || 'Unknown';
     
-    // Confirm with user
-    if (!confirm(`Mark treatment as completed for ${patientName}?`)) {
-      return;
-    }
-    
-    // Call the force-discharge endpoint to mark as completed
-    this.scheduleService.forceDischargeSession(scheduleId).subscribe({
-      next: (response) => {
-        this.showToast(`Treatment completed for ${patientName}`, 'Success');
-        // Reload the schedule to show updated status
-        this.loadSchedule();
-      },
-      error: (error) => {
-        this.showToast('Failed to complete session. Please try again.', 'Error');
-      }
+    // Confirm with user via dialog
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Complete Treatment',
+        message: `Mark treatment as completed for ${patientName}?`,
+        confirmText: 'Complete',
+        icon: 'check_circle',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
+      // Call the force-discharge endpoint to mark as completed
+      this.scheduleService.forceDischargeSession(scheduleId).subscribe({
+        next: (response) => {
+          this.showToast(`Treatment completed for ${patientName}`, 'Success');
+          // Reload the schedule to show updated status
+          this.loadSchedule();
+        },
+        error: (error) => {
+          this.showToast('Failed to complete session. Please try again.', 'Error');
+        }
+      });
     });
   }
   
@@ -613,6 +660,35 @@ export class ScheduleGrid implements OnInit, OnDestroy {
         slotId: slotId,
         bedNumber: bedNumber
       }
+    });
+  }
+  
+  assignBedToUnassignedPatient(session: any): void {
+    if (!session || !session.scheduleId) {
+      this.showToast('Invalid session data', 'Error');
+      return;
+    }
+    
+    const patientName = session.patient?.name || 'Unknown';
+    
+    // Confirm before navigating via dialog
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Assign Bed',
+        message: `Assign Bed for ${patientName}\n\nThis will open the HD Session form where you can:\n• Select a time slot\n• Choose an available bed from the ward bed map\n• Save the bed assignment\n\nContinue?`,
+        confirmText: 'Continue',
+        icon: 'bed',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
+      this.showToast(`Opening bed assignment for ${patientName}...`, 'Information');
+      
+      // Navigate to schedule edit page where user can assign bed
+      this.router.navigate(['/schedule/hd-session/edit', session.scheduleId]);
     });
   }
   

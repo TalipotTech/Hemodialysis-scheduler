@@ -12,7 +12,9 @@ import { MatTableModule } from '@angular/material/table';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
 import { environment } from '../../../../environments/environment.development';
 
 @Component({
@@ -30,7 +32,8 @@ import { environment } from '../../../../environments/environment.development';
     MatTableModule,
     MatSnackBarModule,
     MatTooltipModule,
-    MatChipsModule
+    MatChipsModule,
+    MatDialogModule
   ],
   templateUrl: './vital-monitoring.component.html',
   styleUrl: './vital-monitoring.component.scss'
@@ -58,7 +61,8 @@ export class VitalMonitoringComponent implements OnInit, OnDestroy {
     private router: Router,
     private location: Location,
     private http: HttpClient,
-    private snackBar: MatSnackBar
+    private snackBar: MatSnackBar,
+    private dialog: MatDialog
   ) {
     this.vitalForm = this.fb.group({
       bloodPressure: ['', Validators.required],
@@ -254,31 +258,42 @@ export class VitalMonitoringComponent implements OnInit, OnDestroy {
   }
 
   deleteRecord(monitoringId: number): void {
-    if (!confirm('Are you sure you want to delete this monitoring record?')) {
-      return;
-    }
-
-    const token = localStorage.getItem('token');
-    const headers = new HttpHeaders({
-      'Authorization': `Bearer ${token}`
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Delete Monitoring Record',
+        message: 'Are you sure you want to delete this monitoring record?',
+        confirmText: 'Delete',
+        icon: 'delete',
+        color: 'warn'
+      } as ConfirmDialogData
     });
-    
-    this.http.delete<any>(
-      `${environment.apiUrl}/HDLog/monitoring/${monitoringId}`,
-      { headers }
-    ).subscribe({
-      next: (response) => {
-        if (response.success) {
-          this.snackBar.open('Record deleted successfully', 'Close', { duration: 3000 });
-          this.loadMonitoringRecords();
-        } else {
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
+      const token = localStorage.getItem('token');
+      const headers = new HttpHeaders({
+        'Authorization': `Bearer ${token}`
+      });
+      
+      this.http.delete<any>(
+        `${environment.apiUrl}/HDLog/monitoring/${monitoringId}`,
+        { headers }
+      ).subscribe({
+        next: (response) => {
+          if (response.success) {
+            this.snackBar.open('Record deleted successfully', 'Close', { duration: 3000 });
+            this.loadMonitoringRecords();
+          } else {
+            this.snackBar.open('Failed to delete record', 'Close', { duration: 3000 });
+          }
+        },
+        error: (error) => {
+          console.error('Error deleting record:', error);
           this.snackBar.open('Failed to delete record', 'Close', { duration: 3000 });
         }
-      },
-      error: (error) => {
-        console.error('Error deleting record:', error);
-        this.snackBar.open('Failed to delete record', 'Close', { duration: 3000 });
-      }
+      });
     });
   }
 

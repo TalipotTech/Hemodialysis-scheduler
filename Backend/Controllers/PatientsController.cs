@@ -36,8 +36,7 @@ public class PatientsController : ControllerBase
     }
 
     [HttpGet]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<Patient>>>> GetAllPatients()
     {
         try
@@ -52,9 +51,27 @@ public class PatientsController : ControllerBase
         }
     }
 
+    [HttpGet("paged")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    public async Task<ActionResult<ApiResponse<PaginatedResult<Patient>>>> GetPatientsPaged(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? search = null)
+    {
+        try
+        {
+            var result = await _patientRepository.GetAllPagedAsync(page, pageSize, search);
+            return Ok(ApiResponse<PaginatedResult<Patient>>.SuccessResponse(result));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving paginated patients");
+            return StatusCode(500, ApiResponse<PaginatedResult<Patient>>.ErrorResponse("An error occurred while retrieving patients"));
+        }
+    }
+
     [HttpGet("active")]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<Patient>>>> GetActivePatients()
     {
         try
@@ -70,8 +87,7 @@ public class PatientsController : ControllerBase
     }
 
     [HttpGet("all-including-inactive")]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<Patient>>>> GetAllIncludingInactive()
     {
         try
@@ -87,8 +103,7 @@ public class PatientsController : ControllerBase
     }
 
     [HttpGet("today-completed")]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<Patient>>>> GetTodayCompletedSessions()
     {
         try
@@ -104,8 +119,7 @@ public class PatientsController : ControllerBase
     }
 
     [HttpGet("completed-sessions")]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<Patient>>>> GetCompletedSessionsByDateRange(
         [FromQuery] DateTime? startDate, 
         [FromQuery] DateTime? endDate)
@@ -214,8 +228,7 @@ public class PatientsController : ControllerBase
     }
 
     [HttpPost]
-    [AllowAnonymous]  // Temporarily allow anonymous access for testing
-    // [Authorize(Roles = "Admin,Doctor,Nurse")]  // Uncomment this line to re-enable auth
+    [Authorize(Roles = "Admin,Doctor,Nurse")]
     public async Task<ActionResult<ApiResponse<int>>> CreatePatient([FromBody] CreatePatientRequest request)
     {
         try
@@ -276,10 +289,23 @@ public class PatientsController : ControllerBase
                     var sessionDates = _hdCycleService.GetUpcomingDialysisDates(request.HDCycle, request.HDStartDate.Value, 90);
                     var createdSessions = new List<int>();
                     
+                    bool isFirstSession = true;
                     foreach (var sessionDate in sessionDates)
                     {
-                        // Smart bed assignment for each date
-                        var assignedBed = await _bedAssignmentService.GetNextAvailableBedAsync(preferredSlot, sessionDate);
+                        // Use the bed selected in the patient form for the first session,
+                        // otherwise auto-assign from available beds
+                        int? assignedBed;
+                        if (isFirstSession && request.SelectedBedNumber.HasValue && request.SelectedBedNumber > 0)
+                        {
+                            assignedBed = request.SelectedBedNumber;
+                            _logger.LogInformation("Using bed {Bed} selected in patient form for first session on {Date}", assignedBed, sessionDate);
+                            isFirstSession = false;
+                        }
+                        else
+                        {
+                            assignedBed = await _bedAssignmentService.GetNextAvailableBedAsync(preferredSlot, sessionDate);
+                            isFirstSession = false;
+                        }
                         
                         if (!assignedBed.HasValue)
                         {

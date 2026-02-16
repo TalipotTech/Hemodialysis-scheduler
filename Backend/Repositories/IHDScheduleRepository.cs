@@ -1,4 +1,5 @@
 using HDScheduler.API.Models;
+using HDScheduler.API.DTOs;
 
 namespace HDScheduler.API.Repositories;
 
@@ -6,10 +7,12 @@ public interface IHDScheduleRepository
 {
     // HD Schedule CRUD
     Task<List<HDSchedule>> GetAllAsync();
+    Task<PaginatedResult<HDSchedule>> GetAllPagedAsync(int page = 1, int pageSize = 20, string? status = null);
     Task<HDSchedule?> GetByIdAsync(int scheduleId);
     Task<List<HDSchedule>> GetByPatientIdAsync(int patientId);
     Task<List<HDSchedule>> GetBySlotAsync(int slotId);
     Task<List<HDSchedule>> GetBySlotAndDateAsync(int slotId, DateTime date);
+    Task<List<HDSchedule>> GetAllBySlotAndDateForBedCheckAsync(int slotId, DateTime date);
     Task<List<HDSchedule>> GetActiveAsync(); // Not discharged and not moved to history
     Task<List<HDSchedule>> GetTodaySchedulesAsync();
     Task<List<HDSchedule>> GetHistorySessionsAsync(); // Get sessions moved to history

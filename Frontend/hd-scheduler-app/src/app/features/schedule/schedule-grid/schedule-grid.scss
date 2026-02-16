@@ -1870,3 +1870,163 @@
     box-shadow: 0 8px 24px rgba(59, 130, 246, 0.45) !important;
   }
 }
+
+// Unassigned Pre-Scheduled Patients Section
+.unassigned-section {
+  margin: 32px 0;
+  padding: 24px;
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+  border: 2px solid #fb923c;
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(251, 146, 60, 0.2);
+
+  .unassigned-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 2px solid #fb923c;
+
+    .warning-icon {
+      font-size: 32px;
+      width: 32px;
+      height: 32px;
+      color: #ea580c;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    h3 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      color: #9a3412;
+    }
+
+    p {
+      margin: 4px 0 0 44px;
+      font-size: 14px;
+      color: #c2410c;
+    }
+  }
+
+  .unassigned-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+    gap: 16px;
+
+    .unassigned-card {
+      background: white;
+      border: 2px solid #fb923c;
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      box-shadow: 0 2px 8px rgba(251, 146, 60, 0.1);
+
+      &:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 6px 16px rgba(251, 146, 60, 0.25);
+        border-color: #ea580c;
+      }
+
+      .unassigned-patient-info {
+        display: flex;
+        gap: 12px;
+        flex: 1;
+
+        .patient-avatar {
+          width: 48px;
+          height: 48px;
+          background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+
+          mat-icon {
+            color: white;
+            font-size: 28px;
+            width: 28px;
+            height: 28px;
+          }
+        }
+
+        .patient-details {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+
+          h4 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+            color: #9a3412;
+          }
+
+          .patient-meta {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 13px;
+            color: #c2410c;
+
+            mat-icon {
+              font-size: 16px;
+              width: 16px;
+              height: 16px;
+              color: #fb923c;
+            }
+          }
+        }
+      }
+
+      .unassigned-actions {
+        .assign-bed-btn {
+          padding: 10px 20px;
+          background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
+          color: white;
+          border: none;
+          border-radius: 8px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          cursor: pointer;
+          font-weight: 600;
+          transition: all 0.3s ease;
+          box-shadow: 0 2px 8px rgba(251, 146, 60, 0.3);
+
+          mat-icon {
+            font-size: 20px;
+            width: 20px;
+            height: 20px;
+          }
+
+          &:hover {
+            background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+            transform: scale(1.05);
+            box-shadow: 0 4px 12px rgba(251, 146, 60, 0.4);
+          }
+
+          &:active {
+            transform: scale(0.98);
+          }
+        }
+      }
+    }
+  }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.8;
+  }
+}

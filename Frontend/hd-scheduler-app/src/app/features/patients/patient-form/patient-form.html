@@ -185,7 +185,7 @@
 
           <mat-form-field appearance="outline">
             <mat-label>Preferred Time Slot</mat-label>
-            <mat-select formControlName="preferredSlotID">
+            <mat-select formControlName="preferredSlotID" (selectionChange)="onSlotChangeForBed()">
               <mat-option [value]="null">Not Set</mat-option>
               <mat-option [value]="1">Morning (06:00 - 10:00)</mat-option>
               <mat-option [value]="2">Afternoon (11:00 - 15:00)</mat-option>
@@ -203,6 +203,78 @@
             <mat-hint>Typically 3.5 - 5 hours</mat-hint>
           </mat-form-field>
         </div>
+
+        <!-- Bed Assignment Section -->
+        @if (patientForm.get('preferredSlotID')?.value) {
+          <h3>Bed Assignment</h3>
+          
+          @if (loadingBeds) {
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+              <mat-spinner diameter="24"></mat-spinner>
+              <span>Loading available beds...</span>
+            </div>
+          } @else {
+            <div class="bed-mode-selection" style="margin-bottom: 16px;">
+              <mat-radio-group [(ngModel)]="bedAssignmentMode" [ngModelOptions]="{standalone: true}" (change)="onBedModeChange()">
+                <mat-radio-button value="auto" color="primary" style="margin-right: 16px;">
+                  <mat-icon style="font-size: 18px; height: 18px; width: 18px; vertical-align: middle;">auto_mode</mat-icon>
+                  Auto-assign bed
+                </mat-radio-button>
+                <mat-radio-button value="manual" color="primary">
+                  <mat-icon style="font-size: 18px; height: 18px; width: 18px; vertical-align: middle;">touch_app</mat-icon>
+                  Choose manually
+                </mat-radio-button>
+              </mat-radio-group>
+            </div>
+
+            <!-- Auto-assigned bed display -->
+            @if (bedAssignmentMode === 'auto' && autoAssignedBed) {
+              <div style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #e8f5e9; border-radius: 8px; margin-bottom: 16px;">
+                <mat-icon style="color: #4caf50;">check_circle</mat-icon>
+                <div>
+                  <strong>Bed {{ autoAssignedBed }}</strong> auto-assigned
+                  <div style="font-size: 12px; color: #666;">Smart spacing for infection control</div>
+                </div>
+                <button mat-stroked-button type="button" (click)="changeBedManually()" style="margin-left: auto;">
+                  <mat-icon>swap_horiz</mat-icon> Change
+                </button>
+              </div>
+            }
+
+            <!-- Manual bed grid -->
+            @if (bedAssignmentMode === 'manual') {
+              <div style="margin-bottom: 16px;">
+                <p style="margin-bottom: 8px; font-weight: 500;">Available Beds ({{ beds.length }} of {{ maxBedsForSlot }})</p>
+                @if (beds.length === 0) {
+                  <div style="padding: 16px; background: #fff3e0; border-radius: 8px; color: #e65100;">
+                    <mat-icon style="vertical-align: middle;">warning</mat-icon>
+                    No beds available in this shift. All beds are occupied or pre-scheduled.
+                  </div>
+                } @else {
+                  <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px;">
+                    @for (bed of beds; track bed.number) {
+                      <div (click)="selectBed(bed.number)" 
+                           [style.background]="selectedBed === bed.number ? '#1976d2' : '#f5f5f5'"
+                           [style.color]="selectedBed === bed.number ? 'white' : '#333'"
+                           style="padding: 12px 8px; border-radius: 8px; text-align: center; cursor: pointer; border: 2px solid transparent; transition: all 0.2s;"
+                           [style.border-color]="selectedBed === bed.number ? '#1976d2' : '#e0e0e0'">
+                        <mat-icon style="display: block; margin: 0 auto 4px;">bed</mat-icon>
+                        <span style="font-weight: 500;">Bed {{ bed.number }}</span>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+
+            @if (beds.length === 0 && !loadingBeds) {
+              <div style="padding: 12px; background: #e3f2fd; border-radius: 8px; margin-bottom: 16px; font-size: 13px;">
+                <mat-icon style="vertical-align: middle; font-size: 16px;">info</mat-icon>
+                Bed will be auto-assigned when the session is activated.
+              </div>
+            }
+          }
+        }
 
         <!-- Dialyser & Dialysate -->
         <h3>Dialyser & Dialysate</h3>

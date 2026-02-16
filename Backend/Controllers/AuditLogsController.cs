@@ -23,27 +23,23 @@ public class AuditLogsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<List<AuditLog>>>> GetAllLogs(
+    public async Task<ActionResult<ApiResponse<PaginatedResult<AuditLog>>>> GetAllLogs(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50)
     {
         try
         {
-            var logs = await _auditLogRepository.GetAllAsync();
-            
-            // Simple pagination
-            var pagedLogs = logs
-                .OrderByDescending(l => l.Timestamp)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToList();
+            int skip = (page - 1) * pageSize;
+            var logs = await _auditLogRepository.GetAllAsync(skip, pageSize);
+            var totalCount = await _auditLogRepository.GetTotalCountAsync();
 
-            return Ok(ApiResponse<List<AuditLog>>.SuccessResponse(pagedLogs));
+            var result = PaginatedResult<AuditLog>.Create(logs, totalCount, page, pageSize);
+            return Ok(ApiResponse<PaginatedResult<AuditLog>>.SuccessResponse(result));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error retrieving audit logs");
-            return StatusCode(500, ApiResponse<List<AuditLog>>.ErrorResponse("Error retrieving audit logs"));
+            return StatusCode(500, ApiResponse<PaginatedResult<AuditLog>>.ErrorResponse("Error retrieving audit logs"));
         }
     }
 

@@ -25,7 +25,9 @@ import { AuthService } from '../../../core/services/auth.service';
 import { AIService } from '../../../services/ai.service';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatRadioModule } from '@angular/material/radio';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { SystemSettingsService } from '../../../services/system-settings.service';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
 
 @Component({
   selector: 'app-hd-session-schedule',
@@ -50,7 +52,8 @@ import { SystemSettingsService } from '../../../services/system-settings.service
     MatSnackBarModule,
     MatStepperModule,
     MatTabsModule,
-    MatRadioModule
+    MatRadioModule,
+    MatDialogModule
   ],
   templateUrl: './hd-session-schedule.component.html',
   styleUrl: './hd-session-schedule.component.scss'
@@ -58,6 +61,7 @@ import { SystemSettingsService } from '../../../services/system-settings.service
 export class HdSessionScheduleComponent implements OnInit {
   patientId: number | null = null;
   scheduleId: number | null = null;
+  actualSessionDate: Date | null = null; // The real session date (not HD Start Date)
   isEditMode: boolean = false;
   sessionForm: FormGroup;
   loading = false;
@@ -84,6 +88,7 @@ export class HdSessionScheduleComponent implements OnInit {
 
   maxBedsForSlot: number = 10; // Dynamic bed capacity
 
+  allBeds: Array<{ number: number; isOccupied: boolean; patientName: string | null }> = [];
   beds: Array<{ number: number; isOccupied: boolean; patientName: string | null }> = Array.from({ length: this.maxBedsForSlot }, (_, i) => ({
     number: i + 1,
     isOccupied: false,
@@ -141,7 +146,8 @@ export class HdSessionScheduleComponent implements OnInit {
     private aiService: AIService,
     private snackBar: MatSnackBar,
     private systemSettingsService: SystemSettingsService,
-    private cdr: ChangeDetectorRef
+    private cdr: ChangeDetectorRef,
+    private dialog: MatDialog
   ) {
     this.sessionForm = this.fb.group({
       treatmentDate: [new Date()],
@@ -573,6 +579,9 @@ export class HdSessionScheduleComponent implements OnInit {
           const hdStartDate = session.hdStartDate || session.HDStartDate;
           const treatmentDate = hdStartDate ? new Date(hdStartDate) : (session.sessionDate ? new Date(session.sessionDate) : new Date());
           
+          // Store the ACTUAL session date (for bed availability checks)
+          this.actualSessionDate = session.sessionDate ? new Date(session.sessionDate) : new Date();
+          
           this.sessionForm.patchValue({
             // Core fields
             treatmentDate: treatmentDate,
@@ -674,13 +683,23 @@ export class HdSessionScheduleComponent implements OnInit {
           if (session.slotID || session.SlotID) {
             this.sessionForm.get('treatmentDate')?.disable();
             this.sessionForm.get('slotID')?.disable();
-            this.sessionForm.get('bedNumber')?.disable();
+            // NOTE: bedNumber is NOT disabled - allow manual bed changes in edit mode
           }
           if (session.accessType || session.AccessType) {
             this.sessionForm.get('accessType')?.disable();
           }
           if (session.dialyserType || session.DialyserType) {
             this.sessionForm.get('dialyserType')?.disable();
+          }
+          
+          // Load bed availability so the bed grid shows in edit mode
+          // Use setTimeout to avoid ExpressionChangedAfterItHasBeenCheckedError
+          if (this.selectedSlot) {
+            setTimeout(() => {
+              this.bedAssignmentMode = 'manual';
+              this.loadOccupiedBeds();
+              this.cdr.detectChanges();
+            }, 0);
           }
           
           // Keep all treatment parameters EDITABLE so staff can update them during treatment
@@ -742,6 +761,14 @@ export class HdSessionScheduleComponent implements OnInit {
     const formValue = this.sessionForm.getRawValue(); // Get all values including disabled fields
     const updates: any = {};
 
+    // Include bed/slot assignment changes (critical for bed reassignment)
+    if (formValue.slotID != null && formValue.slotID !== '') {
+      updates.SlotID = Number(formValue.slotID);
+    }
+    if (formValue.bedNumber != null && formValue.bedNumber !== '') {
+      updates.BedNumber = Number(formValue.bedNumber);
+    }
+    
     // Include ALL editable treatment fields that have values
     // Basic HD Info
     if (formValue.dryWeight != null && formValue.dryWeight !== '' && !isNaN(formValue.dryWeight)) {
@@ -945,26 +972,32 @@ export class HdSessionScheduleComponent implements OnInit {
       return;
     }
 
-    const treatmentDate = this.sessionForm.get('treatmentDate')?.value;
-    console.log(`🔄 Loading beds for slot ${this.selectedSlot} on date:`, treatmentDate);
-    console.log(`📝 Edit mode: ${this.isEditMode}, ScheduleID: ${this.scheduleId}`);
-    
-    if (this.isEditMode && this.scheduleId) {
-      console.log(`✅ Will exclude ScheduleID ${this.scheduleId} from occupied beds (patient's current bed)`);
+    // In edit mode, the Treatment Date field shows HD Start Date, not the session date.
+    // Use the ACTUAL session date for bed availability checks.
+    // For new sessions, use the treatment date from the form.
+    let checkDate: Date;
+    if (this.isEditMode && this.actualSessionDate) {
+      checkDate = this.actualSessionDate;
+      console.log(`📅 Edit mode: using actual session date for bed check:`, checkDate);
     } else {
-      console.log(`🆕 New session - showing only truly available beds`);
+      const treatmentDate = this.sessionForm.get('treatmentDate')?.value;
+      checkDate = treatmentDate ? new Date(treatmentDate) : new Date();
+      console.log(`📅 New session: using treatment date for bed check:`, checkDate);
     }
+    
+    console.log(`🔄 Loading beds for slot ${this.selectedSlot} on date:`, checkDate);
+    console.log(`📝 Edit mode: ${this.isEditMode}, ScheduleID: ${this.scheduleId}`);
+    console.log(`🆕 Showing only truly available beds (no exclusions)`);
     
     // First, get the max beds from slot configuration
     const selectedSlotInfo = this.slots.find(s => s.id === this.selectedSlot);
     this.maxBedsForSlot = selectedSlotInfo?.beds || 10;
     console.log(`📊 Slot configuration has ${this.maxBedsForSlot} beds`);
     
-    // When editing, pass scheduleId to exclude current session's bed from occupied list
+    // Show only truly available beds - do not exclude any occupied beds
     this.scheduleService.getSlotSchedule(
       this.selectedSlot, 
-      treatmentDate, 
-      this.isEditMode && this.scheduleId ? this.scheduleId : undefined
+      checkDate
     ).subscribe({
       next: (response) => {
         console.log('🔍 API Response:', response);
@@ -984,7 +1017,7 @@ export class HdSessionScheduleComponent implements OnInit {
           if (data.beds && Array.isArray(data.beds)) {
             console.log(`📋 Received ${data.beds.length} bed statuses from API`);
             
-            // TODO: Filter beds - Show only AVAILABLE beds for manual selection
+            // Filter beds - Show only AVAILABLE beds for manual selection
             // Map the bed status from API to our bed display format
             const allBeds = Array.from({ length: this.maxBedsForSlot }, (_, i) => {
               const bedNum = i + 1;
@@ -992,7 +1025,8 @@ export class HdSessionScheduleComponent implements OnInit {
               
               const isOccupied = bedStatus?.status === 'occupied' || 
                                  bedStatus?.status === 'pre-scheduled' ||
-                                 bedStatus?.status === 'reserved';
+                                 bedStatus?.status === 'reserved' ||
+                                 bedStatus?.status === 'completed';
               const patientName = bedStatus?.patient?.name || null;
               
               if (isOccupied) {
@@ -1006,17 +1040,18 @@ export class HdSessionScheduleComponent implements OnInit {
               };
             });
             
-            // Filter to show ONLY available beds (not occupied/pre-scheduled/reserved)
-            // Use setTimeout to avoid ExpressionChangedAfterItHasBeenCheckedError
+            // Store all beds (both available and occupied) for the full ward view
+            // and filter available-only beds for selection
             setTimeout(() => {
+              this.allBeds = allBeds;
               this.beds = allBeds.filter(bed => !bed.isOccupied);
               
               const occupiedCount = allBeds.filter(b => b.isOccupied).length;
               const availableCount = this.beds.length;
               
               console.log(`✅ Slot ${this.selectedSlot} has ${this.maxBedsForSlot} total beds:`);
-              console.log(`   🔴 ${occupiedCount} occupied/pre-scheduled/reserved (HIDDEN from selection)`);
-              console.log(`   🟢 ${availableCount} available (SHOWN for selection)`);
+              console.log(`   🔴 ${occupiedCount} occupied/pre-scheduled/reserved`);
+              console.log(`   🟢 ${availableCount} available for selection`);
               console.log(`   📋 Available bed numbers:`, this.beds.map(b => b.number).join(', '));
               
               this.cdr.detectChanges();
@@ -1038,11 +1073,13 @@ export class HdSessionScheduleComponent implements OnInit {
   }
 
   private initializeEmptyBeds(): void {
-    this.beds = Array.from({ length: this.maxBedsForSlot }, (_, i) => ({
+    const emptyBeds = Array.from({ length: this.maxBedsForSlot }, (_, i) => ({
       number: i + 1,
       isOccupied: false,
       patientName: null
     }));
+    this.allBeds = emptyBeds;
+    this.beds = emptyBeds;
     console.log(`✅ Initialized ${this.maxBedsForSlot} beds as available`);
   }
 
@@ -1073,8 +1110,7 @@ export class HdSessionScheduleComponent implements OnInit {
   }
 
   getNextAvailableBed(): { number: number } | null {
-    // TODO: Smart bed assignment - beds array now contains ONLY available beds
-    
+    // Smart bed assignment - beds array contains ONLY available beds
     if (!this.beds || this.beds.length === 0) {
       console.warn('⚠️ No available beds for auto-assignment');
       return null;
@@ -1106,10 +1142,92 @@ export class HdSessionScheduleComponent implements OnInit {
   }
 
   selectBed(bedNumber: number, isOccupied: boolean): void {
-    if (!isOccupied) {
-      this.selectedBed = bedNumber;
-      this.sessionForm.patchValue({ bedNumber });
+    if (isOccupied) {
+      return;
     }
+    
+    // If patient already has a different bed assigned, show confirmation
+    const currentBed = this.selectedBed;
+    if (currentBed && currentBed !== bedNumber) {
+      const patientName = this.patient?.name || 'This patient';
+      const bedDialogRef = this.dialog.open(ConfirmDialogComponent, {
+        width: '420px',
+        data: {
+          title: 'Change Bed Assignment',
+          message: `${patientName} is currently assigned to Bed ${currentBed}.\nDo you want to move them to Bed ${bedNumber}?`,
+          confirmText: 'Change Bed',
+          icon: 'swap_horiz',
+          color: 'accent'
+        } as ConfirmDialogData
+      });
+      
+      bedDialogRef.afterClosed().subscribe(confirmed => {
+        if (!confirmed) return;
+        this.applyBedSelection(bedNumber, currentBed);
+      });
+      return; // Wait for dialog response
+    }
+    
+    // No confirmation needed (new bed or same bed)
+    this.applyBedSelection(bedNumber, currentBed);
+  }
+
+  /** Apply bed selection and save */
+  private applyBedSelection(bedNumber: number, previousBed: number | null): void {
+    this.selectedBed = bedNumber;
+    this.sessionForm.patchValue({ bedNumber });
+    
+    // Enable the bedNumber control if it was disabled (edit mode)
+    if (this.sessionForm.get('bedNumber')?.disabled) {
+      this.sessionForm.get('bedNumber')?.enable();
+    }
+    
+    // Show feedback and immediately save bed change in edit mode
+    if (previousBed && previousBed !== bedNumber) {
+      this.snackBar.open(`Bed changed from Bed ${previousBed} to Bed ${bedNumber}. Saving...`, 'OK', { duration: 3000 });
+      if (this.isEditMode && this.scheduleId) {
+        this.saveBedAssignment(bedNumber);
+      }
+    } else if (!previousBed && bedNumber) {
+      this.snackBar.open(`Bed ${bedNumber} selected. Saving...`, 'OK', { duration: 3000 });
+      if (this.isEditMode && this.scheduleId) {
+        this.saveBedAssignment(bedNumber);
+      }
+    }
+  }
+
+  /** Immediately save bed (and slot) assignment to the backend */
+  private saveBedAssignment(bedNumber: number): void {
+    if (!this.scheduleId) return;
+    
+    const updates: any = {
+      BedNumber: bedNumber
+    };
+    
+    // Also include slotID 
+    const slotID = this.sessionForm.getRawValue().slotID || this.selectedSlot;
+    if (slotID) {
+      updates.SlotID = Number(slotID);
+    }
+    
+    console.log('🛏️ Saving bed assignment:', updates);
+    
+    this.scheduleService.autoSaveSchedule(this.scheduleId, updates).subscribe({
+      next: (response) => {
+        if (response.success) {
+          console.log('✅ Bed assignment saved successfully');
+          this.snackBar.open(`✓ Bed ${bedNumber} assigned and saved!`, 'OK', { duration: 3000 });
+        } else {
+          console.error('❌ Failed to save bed assignment');
+          this.snackBar.open('Failed to save bed assignment. Please click Save Progress.', 'Close', { duration: 5000 });
+        }
+      },
+      error: (error) => {
+        console.error('❌ Error saving bed assignment:', error);
+        const errorMsg = error.error?.message || 'Error saving bed assignment';
+        this.snackBar.open(`❌ ${errorMsg}`, 'Close', { duration: 5000 });
+      }
+    });
   }
 
   saveCurrentStep(): void {
@@ -1289,15 +1407,21 @@ export class HdSessionScheduleComponent implements OnInit {
       next: (response: any) => {
         if (response.success && response.data?.sessions) {
           const existingSession = response.data.sessions.find((session: any) => {
+            // Skip virtual/generated Missed entries (they have no real scheduleID)
+            if (!session.scheduleID || session.scheduleID === 0) return false;
+            
             const sessionDate = new Date(session.sessionDate).toISOString().split('T')[0];
             // Skip the current session when in edit mode
             const isDifferentSession = this.isEditMode ? session.scheduleID !== this.scheduleId : true;
-            return sessionDate === dateString && isDifferentSession;
+            // Only consider real sessions (Completed, Discharged, Active, Pre-Scheduled), not virtual Missed
+            const status = (session.sessionStatus || '').toLowerCase();
+            const isRealSession = status !== 'missed' || session.isDischarged;
+            return sessionDate === dateString && isDifferentSession && isRealSession;
           });
 
           if (existingSession) {
             this.snackBar.open(
-              `⚠️ Patient already has an HD session scheduled on ${selectedDate.toLocaleDateString()}. Each patient can only have ONE session per day.`,
+              `Patient already has an HD session scheduled on ${selectedDate.toLocaleDateString()}. Each patient can only have ONE session per day.`,
               'Close',
               { duration: 5000 }
             );
@@ -1311,9 +1435,17 @@ export class HdSessionScheduleComponent implements OnInit {
       error: (error) => {
         console.error('Error checking existing sessions:', error);
         // If check fails, ask user to confirm
-        if (confirm('Unable to verify if patient already has a session today. Do you want to proceed anyway?')) {
-          this.proceedWithSave();
-        }
+        const ref = this.dialog.open(ConfirmDialogComponent, {
+          width: '420px',
+          data: {
+            title: 'Verification Failed',
+            message: 'Unable to verify if patient already has a session today. Do you want to proceed anyway?',
+            confirmText: 'Proceed',
+            icon: 'warning',
+            color: 'accent'
+          } as ConfirmDialogData
+        });
+        ref.afterClosed().subscribe(ok => { if (ok) this.proceedWithSave(); });
       }
     });
   }
@@ -1365,11 +1497,19 @@ export class HdSessionScheduleComponent implements OnInit {
       error: (error) => {
         console.error('Error validating bed assignment:', error);
         // Allow proceeding if validation check fails (backward compatibility)
-        if (confirm('Unable to validate bed assignment. Do you want to proceed anyway?')) {
-          onSuccess();
-        } else {
-          this.loading = false;
-        }
+        const ref = this.dialog.open(ConfirmDialogComponent, {
+          width: '420px',
+          data: {
+            title: 'Bed Validation Failed',
+            message: 'Unable to validate bed assignment. Do you want to proceed anyway?',
+            confirmText: 'Proceed',
+            icon: 'warning',
+            color: 'accent'
+          } as ConfirmDialogData
+        });
+        ref.afterClosed().subscribe(ok => {
+          if (ok) { onSuccess(); } else { this.loading = false; }
+        });
       }
     });
   }
@@ -2289,47 +2429,48 @@ export class HdSessionScheduleComponent implements OnInit {
       return;
     }
 
-    const confirmDischarge = confirm(
-      'Are you sure you want to mark this session as completed?\n\n' +
-      'This will:\n' +
-      '• Mark the session as discharged\n' +
-      '• Move it to Patient History\n' +
-      '• Make the bed available for new sessions\n\n' +
-      'This action cannot be undone!'
-    );
-
-    if (!confirmDischarge) {
-      return;
-    }
-
-    this.loading = true;
-    const token = localStorage.getItem('token');
-    const headers = new HttpHeaders({
-      'Authorization': `Bearer ${token}`
+    const dischargeRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Complete Session',
+        message: 'Are you sure you want to mark this session as completed?\n\nThis will:\n• Mark the session as discharged\n• Move it to Patient History\n• Make the bed available for new sessions\n\nThis action cannot be undone!',
+        confirmText: 'Complete Session',
+        icon: 'check_circle',
+        color: 'warn'
+      } as ConfirmDialogData
     });
 
-    this.http.put(
-      `${environment.apiUrl}/api/HDSchedule/${this.scheduleId}/discharge`,
-      {},
-      { headers }
-    ).subscribe({
-      next: (response: any) => {
-        this.snackBar.open('✓ Session marked as completed and moved to history', 'Close', { duration: 5000 });
-        this.loading = false;
-        
-        // Navigate to patient history after a short delay
-        setTimeout(() => {
-          if (this.patientId) {
-            this.router.navigate(['/patients', this.patientId, 'history']);
-          }
-        }, 1500);
-      },
-      error: (error: any) => {
-        console.error('Error discharging session:', error);
-        this.snackBar.open(error.error?.message || 'Failed to discharge session', 'Close', { duration: 3000 });
-        this.loading = false;
-      }
-    });
+    dischargeRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
+      this.loading = true;
+      const token = localStorage.getItem('token');
+      const headers = new HttpHeaders({
+        'Authorization': `Bearer ${token}`
+      });
+
+      this.http.put(
+        `${environment.apiUrl}/api/HDSchedule/${this.scheduleId}/discharge`,
+        {},
+        { headers }
+      ).subscribe({
+        next: (response: any) => {
+          this.snackBar.open('Session marked as completed and moved to history', 'Close', { duration: 5000 });
+          this.loading = false;
+          
+          setTimeout(() => {
+            if (this.patientId) {
+              this.router.navigate(['/patients', this.patientId, 'history']);
+            }
+          }, 1500);
+        },
+        error: (error: any) => {
+          console.error('Error discharging session:', error);
+          this.snackBar.open(error.error?.message || 'Failed to discharge session', 'Close', { duration: 3000 });
+          this.loading = false;
+        }
+      });
+    }); // end dischargeRef.afterClosed
   }
 
   ngOnDestroy(): void {

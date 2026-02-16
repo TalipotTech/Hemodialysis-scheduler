@@ -15,7 +15,9 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { ScheduleService } from '../../../core/services/schedule.service';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
 
 @Component({
   selector: 'app-dialysis-workflow',
@@ -36,7 +38,8 @@ import { ScheduleService } from '../../../core/services/schedule.service';
     MatChipsModule,
     MatDividerModule,
     MatProgressBarModule,
-    MatSelectModule
+    MatSelectModule,
+    MatDialogModule
   ],
   templateUrl: './dialysis-workflow.component.html',
   styleUrls: ['./dialysis-workflow.component.scss']
@@ -78,7 +81,8 @@ export class DialysisWorkflowComponent implements OnInit, OnDestroy {
     private router: Router,
     private location: Location,
     private scheduleService: ScheduleService,
-    private snackBar: MatSnackBar
+    private snackBar: MatSnackBar,
+    private dialog: MatDialog
   ) {
     // Pre-Dialysis Form
     this.preDialysisForm = this.fb.group({
@@ -396,74 +400,96 @@ export class DialysisWorkflowComponent implements OnInit, OnDestroy {
 
     if (!this.hdLogId) return;
 
-    if (!confirm('Complete Pre-Dialysis phase and start treatment? You will not be able to edit pre-dialysis data after this.')) {
-      return;
-    }
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Complete Pre-Dialysis',
+        message: 'Complete Pre-Dialysis phase and start treatment? You will not be able to edit pre-dialysis data after this.',
+        confirmText: 'Complete',
+        icon: 'check_circle',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
 
-    this.saving = true;
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
 
-    // First save the data, then complete the phase
-    this.scheduleService.savePreDialysis(this.hdLogId, this.preDialysisForm.value).subscribe({
-      next: (saveResponse) => {
-        if (saveResponse.success) {
-          // Now complete the phase
-          this.scheduleService.completePreDialysis(this.hdLogId!).subscribe({
-            next: (completeResponse) => {
-              if (completeResponse.success) {
-                this.snackBar.open('✓ Pre-Dialysis completed! Starting treatment phase...', 'Close', { duration: 3000 });
-                this.loadPhaseStatus();
-                this.loadHDLogData();
-              } else {
-                this.snackBar.open(completeResponse.message || 'Failed to complete phase', 'Close', { duration: 3000 });
+      this.saving = true;
+
+      // First save the data, then complete the phase
+      this.scheduleService.savePreDialysis(this.hdLogId!, this.preDialysisForm.value).subscribe({
+        next: (saveResponse) => {
+          if (saveResponse.success) {
+            // Now complete the phase
+            this.scheduleService.completePreDialysis(this.hdLogId!).subscribe({
+              next: (completeResponse) => {
+                if (completeResponse.success) {
+                  this.snackBar.open('✓ Pre-Dialysis completed! Starting treatment phase...', 'Close', { duration: 3000 });
+                  this.loadPhaseStatus();
+                  this.loadHDLogData();
+                } else {
+                  this.snackBar.open(completeResponse.message || 'Failed to complete phase', 'Close', { duration: 3000 });
+                }
+                this.saving = false;
+              },
+              error: (error) => {
+                console.error('Error completing pre-dialysis:', error);
+                this.snackBar.open('Failed to complete pre-dialysis phase', 'Close', { duration: 3000 });
+                this.saving = false;
               }
-              this.saving = false;
-            },
-            error: (error) => {
-              console.error('Error completing pre-dialysis:', error);
-              this.snackBar.open('Failed to complete pre-dialysis phase', 'Close', { duration: 3000 });
-              this.saving = false;
-            }
-          });
-        } else {
-          this.snackBar.open('Failed to save data', 'Close', { duration: 3000 });
+            });
+          } else {
+            this.snackBar.open('Failed to save data', 'Close', { duration: 3000 });
+            this.saving = false;
+          }
+        },
+        error: (error) => {
+          console.error('Error saving pre-dialysis:', error);
+          this.snackBar.open('Failed to save pre-dialysis data', 'Close', { duration: 3000 });
           this.saving = false;
         }
-      },
-      error: (error) => {
-        console.error('Error saving pre-dialysis:', error);
-        this.snackBar.open('Failed to save pre-dialysis data', 'Close', { duration: 3000 });
-        this.saving = false;
-      }
+      });
     });
   }
 
   startPostDialysis(): void {
     if (!this.hdLogId) return;
 
-    if (!confirm('End treatment and start Post-Dialysis phase?')) {
-      return;
-    }
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'End Treatment',
+        message: 'End treatment and start Post-Dialysis phase?',
+        confirmText: 'End Treatment',
+        icon: 'stop_circle',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
 
-    this.saving = true;
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
 
-    this.scheduleService.startPostDialysis(this.hdLogId).subscribe({
-      next: (response) => {
-        if (response.success) {
-          this.snackBar.open('✓ Treatment ended. Starting Post-Dialysis phase...', 'Close', { duration: 3000 });
-          this.loadPhaseStatus();
-          this.loadHDLogData();
-          // Ensure medications are loaded when entering POST_DIALYSIS phase
-          this.loadExistingMedications();
-        } else {
-          this.snackBar.open(response.message || 'Failed to start post-dialysis', 'Close', { duration: 3000 });
+      this.saving = true;
+
+      this.scheduleService.startPostDialysis(this.hdLogId!).subscribe({
+        next: (response) => {
+          if (response.success) {
+            this.snackBar.open('✓ Treatment ended. Starting Post-Dialysis phase...', 'Close', { duration: 3000 });
+            this.loadPhaseStatus();
+            this.loadHDLogData();
+            // Ensure medications are loaded when entering POST_DIALYSIS phase
+            this.loadExistingMedications();
+          } else {
+            this.snackBar.open(response.message || 'Failed to start post-dialysis', 'Close', { duration: 3000 });
+          }
+          this.saving = false;
+        },
+        error: (error) => {
+          console.error('Error starting post-dialysis:', error);
+          this.snackBar.open('Failed to start post-dialysis phase', 'Close', { duration: 3000 });
+          this.saving = false;
         }
-        this.saving = false;
-      },
-      error: (error) => {
-        console.error('Error starting post-dialysis:', error);
-        this.snackBar.open('Failed to start post-dialysis phase', 'Close', { duration: 3000 });
-        this.saving = false;
-      }
+      });
     });
   }
 
@@ -522,58 +548,69 @@ export class DialysisWorkflowComponent implements OnInit, OnDestroy {
 
     if (!this.hdLogId || !this.scheduleId) return;
 
-    if (!confirm('Complete Post-Dialysis and discharge patient? This will finalize the session.')) {
-      return;
-    }
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Discharge Patient',
+        message: 'Complete Post-Dialysis and discharge patient? This will finalize the session.',
+        confirmText: 'Discharge',
+        icon: 'logout',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
 
-    this.saving = true;
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
 
-    // First save the post-dialysis data
-    this.scheduleService.savePostDialysis(this.hdLogId, this.postDialysisForm.value).subscribe({
-      next: (saveResponse) => {
-        if (saveResponse.success) {
-          // Save each medication individually to the database
-          this.saveMedicationsToDatabase().then(() => {
-            // Now complete the phase
-            this.scheduleService.completePostDialysis(this.hdLogId!).subscribe({
-              next: (completeResponse) => {
-                if (completeResponse.success) {
-                  this.snackBar.open('✓ Session completed! Patient discharged successfully.', 'Close', { duration: 5000 });
-                  
-                  // Navigate to patient history or schedule view after 2 seconds
-                  setTimeout(() => {
-                    if (this.patientId) {
-                      this.router.navigate(['/patients/history', this.patientId]);
-                    } else {
-                      this.router.navigate(['/schedule']);
-                    }
-                  }, 2000);
-                } else {
-                  this.snackBar.open(completeResponse.message || 'Failed to complete session', 'Close', { duration: 3000 });
+      this.saving = true;
+
+      // First save the post-dialysis data
+      this.scheduleService.savePostDialysis(this.hdLogId!, this.postDialysisForm.value).subscribe({
+        next: (saveResponse) => {
+          if (saveResponse.success) {
+            // Save each medication individually to the database
+            this.saveMedicationsToDatabase().then(() => {
+              // Now complete the phase
+              this.scheduleService.completePostDialysis(this.hdLogId!).subscribe({
+                next: (completeResponse) => {
+                  if (completeResponse.success) {
+                    this.snackBar.open('✓ Session completed! Patient discharged successfully.', 'Close', { duration: 5000 });
+                    
+                    // Navigate to patient history or schedule view after 2 seconds
+                    setTimeout(() => {
+                      if (this.patientId) {
+                        this.router.navigate(['/patients/history', this.patientId]);
+                      } else {
+                        this.router.navigate(['/schedule']);
+                      }
+                    }, 2000);
+                  } else {
+                    this.snackBar.open(completeResponse.message || 'Failed to complete session', 'Close', { duration: 3000 });
+                  }
+                  this.saving = false;
+                },
+                error: (error) => {
+                  console.error('Error completing post-dialysis:', error);
+                  this.snackBar.open('Failed to complete session', 'Close', { duration: 3000 });
+                  this.saving = false;
                 }
-                this.saving = false;
-              },
-              error: (error) => {
-                console.error('Error completing post-dialysis:', error);
-                this.snackBar.open('Failed to complete session', 'Close', { duration: 3000 });
-                this.saving = false;
-              }
+              });
+            }).catch((error) => {
+              console.error('Error saving medications:', error);
+              this.snackBar.open('Failed to save medications', 'Close', { duration: 3000 });
+              this.saving = false;
             });
-          }).catch((error) => {
-            console.error('Error saving medications:', error);
-            this.snackBar.open('Failed to save medications', 'Close', { duration: 3000 });
+          } else {
+            this.snackBar.open('Failed to save data', 'Close', { duration: 3000 });
             this.saving = false;
-          });
-        } else {
-          this.snackBar.open('Failed to save data', 'Close', { duration: 3000 });
+          }
+        },
+        error: (error) => {
+          console.error('Error saving post-dialysis:', error);
+          this.snackBar.open('Failed to save post-dialysis data', 'Close', { duration: 3000 });
           this.saving = false;
         }
-      },
-      error: (error) => {
-        console.error('Error saving post-dialysis:', error);
-        this.snackBar.open('Failed to save post-dialysis data', 'Close', { duration: 3000 });
-        this.saving = false;
-      }
+      });
     });
   }
 

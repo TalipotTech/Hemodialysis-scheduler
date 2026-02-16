@@ -63,7 +63,11 @@ public class BedAssignmentService : IBedAssignmentService
                 "SELECT MaxBeds FROM Slots WHERE SlotID = @SlotID",
                 new { SlotID = slotId });
             
-            if (maxBeds == 0) maxBeds = 10; // Default fallback
+            if (maxBeds == 0) 
+            {
+                maxBeds = 15; // Match typical hospital ward capacity
+                _logger.LogWarning("Slot {SlotId} has no MaxBeds configured, using default {MaxBeds}", slotId, maxBeds);
+            }
 
             // Get all schedules for this slot and date
             var allSchedules = await _scheduleRepository.GetAllAsync();
@@ -142,7 +146,11 @@ public class BedAssignmentService : IBedAssignmentService
                 "SELECT MaxBeds FROM Slots WHERE SlotID = @SlotID",
                 new { SlotID = slotId });
             
-            if (maxBeds == 0) maxBeds = 10;
+            if (maxBeds == 0) 
+            {
+                maxBeds = 15;
+                _logger.LogWarning("Slot {SlotId} has no MaxBeds configured, using default {MaxBeds}", slotId, maxBeds);
+            }
 
             if (bedNumber < 1 || bedNumber > maxBeds)
             {

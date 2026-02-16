@@ -1,6 +1,6 @@
-import { Component, OnInit, OnDestroy, Inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, Inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, Location } from '@angular/common';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors } from '@angular/forms';
+import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors, FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -15,10 +15,12 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
+import { MatRadioModule } from '@angular/material/radio';
 import { Subject, debounceTime, takeUntil } from 'rxjs';
 import { PatientService } from '../../../core/services/patient.service';
 import { StaffManagementService } from '../../../services/staff-management.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ScheduleService } from '../../../core/services/schedule.service';
 import { CreatePatientRequest, UpdatePatientRequest } from '../../../core/models/patient.model';
 import { EquipmentUsageAlertComponent } from '../../../shared/components/equipment-usage-alert/equipment-usage-alert.component';
 
@@ -27,6 +29,7 @@ import { EquipmentUsageAlertComponent } from '../../../shared/components/equipme
   imports: [
     CommonModule,
     ReactiveFormsModule,
+    FormsModule,
     MatCardModule,
     MatFormFieldModule,
     MatInputModule,
@@ -40,6 +43,7 @@ import { EquipmentUsageAlertComponent } from '../../../shared/components/equipme
     MatTooltipModule,
     MatSnackBarModule,
     MatDialogModule,
+    MatRadioModule,
     EquipmentUsageAlertComponent
   ],
   templateUrl: './patient-form.html',
@@ -78,16 +82,26 @@ export class PatientForm implements OnInit, OnDestroy {
   dialyserTypes = ['HI', 'LO'];
   dialysatePrescriptions = ['Normal', 'K+ Free', 'Ca++', 'Dextrose'];
 
+  // Bed assignment
+  beds: Array<{ number: number; isOccupied: boolean; patientName: string | null }> = [];
+  selectedBed: number | null = null;
+  autoAssignedBed: number | null = null;
+  maxBedsForSlot = 15;
+  bedAssignmentMode: 'auto' | 'manual' = 'auto';
+  loadingBeds = false;
+
   constructor(
     private fb: FormBuilder,
     private patientService: PatientService,
     private staffService: StaffManagementService,
     private authService: AuthService,
+    private scheduleService: ScheduleService,
     private router: Router,
     private route: ActivatedRoute,
     private location: Location,
     private snackBar: MatSnackBar,
-    private dialog: MatDialog
+    private dialog: MatDialog,
+    private cdr: ChangeDetectorRef
   ) {
     // Basic Patient Information - as per specification
     this.patientForm = this.fb.group({
@@ -395,14 +409,18 @@ export class PatientForm implements OnInit, OnDestroy {
       // Equipment Usage
       dialyserCount: formValue.dialyserCount ? Number(formValue.dialyserCount) : 0,
       bloodTubingCount: formValue.bloodTubingCount ? Number(formValue.bloodTubingCount) : 0,
-      totalDialysisCompleted: formValue.totalDialysisCompleted ? Number(formValue.totalDialysisCompleted) : 0
-    };
+      totalDialysisCompleted: formValue.totalDialysisCompleted ? Number(formValue.totalDialysisCompleted) : 0,
+      
+      // Bed assignment (used when creating first session)
+      selectedBedNumber: this.selectedBed
+    } as any;
     
     // Debug logging
     console.log('Form Values:', formValue);
     console.log('Patient Data being sent:', patientData);
     console.log('PreferredSlotID - Raw:', formValue.preferredSlotID, 'Type:', typeof formValue.preferredSlotID);
     console.log('PreferredSlotID - Converted:', patientData.preferredSlotID);
+    console.log('Selected Bed:', this.selectedBed);
 
     if (this.isEditMode && this.patientId) {
       // Update patient information
@@ -453,6 +471,100 @@ export class PatientForm implements OnInit, OnDestroy {
         }
       });
     }
+  }
+
+  // --- Bed Assignment Methods ---
+
+  onSlotChangeForBed(): void {
+    const slotId = this.patientForm.get('preferredSlotID')?.value;
+    this.selectedBed = null;
+    this.autoAssignedBed = null;
+    this.beds = [];
+
+    if (slotId) {
+      this.loadAvailableBeds(slotId);
+    }
+  }
+
+  loadAvailableBeds(slotId: number): void {
+    this.loadingBeds = true;
+    const today = new Date();
+
+    // Never pass excludeScheduleId -- show only truly available beds
+    this.scheduleService.getSlotSchedule(slotId, today).subscribe({
+      next: (response: any) => {
+        if (response.success && response.data) {
+          const data = response.data;
+          if (data.maxBeds) this.maxBedsForSlot = data.maxBeds;
+
+          if (data.beds && Array.isArray(data.beds)) {
+            const allBeds = Array.from({ length: this.maxBedsForSlot }, (_, i) => {
+              const bedNum = i + 1;
+              const bedStatus = data.beds.find((b: any) => b.bedNumber === bedNum);
+              const isOccupied = bedStatus?.status === 'occupied' ||
+                                 bedStatus?.status === 'pre-scheduled' ||
+                                 bedStatus?.status === 'reserved' ||
+                                 bedStatus?.status === 'completed';
+              return {
+                number: bedNum,
+                isOccupied: isOccupied,
+                patientName: bedStatus?.patient?.name || null
+              };
+            });
+
+            setTimeout(() => {
+              this.beds = allBeds.filter(bed => !bed.isOccupied);
+              this.loadingBeds = false;
+
+              // Auto-assign if in auto mode
+              if (this.bedAssignmentMode === 'auto' && this.beds.length > 0) {
+                this.autoAssignBed();
+              }
+              this.cdr.detectChanges();
+            }, 0);
+          } else {
+            this.loadingBeds = false;
+          }
+        } else {
+          this.loadingBeds = false;
+        }
+      },
+      error: () => {
+        this.loadingBeds = false;
+        this.snackBar.open('Failed to load bed availability', 'OK', { duration: 3000 });
+      }
+    });
+  }
+
+  selectBed(bedNumber: number): void {
+    this.selectedBed = bedNumber;
+    this.autoAssignedBed = null;
+  }
+
+  autoAssignBed(): void {
+    if (this.beds.length > 0) {
+      // Smart spacing: prefer odd beds first, then even
+      const oddBeds = this.beds.filter(b => b.number % 2 === 1);
+      const evenBeds = this.beds.filter(b => b.number % 2 === 0);
+      const preferred = [...oddBeds, ...evenBeds];
+      this.autoAssignedBed = preferred[0]?.number || this.beds[0].number;
+      this.selectedBed = this.autoAssignedBed;
+    }
+  }
+
+  onBedModeChange(): void {
+    this.selectedBed = null;
+    this.autoAssignedBed = null;
+    const slotId = this.patientForm.get('preferredSlotID')?.value;
+    if (slotId && this.bedAssignmentMode === 'auto' && this.beds.length > 0) {
+      this.autoAssignBed();
+    }
+  }
+
+  changeBedManually(): void {
+    this.bedAssignmentMode = 'manual';
+    this.autoAssignedBed = null;
+    this.selectedBed = null;
   }
 
   onCancel(): void {

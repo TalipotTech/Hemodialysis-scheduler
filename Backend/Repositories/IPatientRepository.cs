@@ -1,4 +1,5 @@
 using HDScheduler.API.Models;
+using HDScheduler.API.DTOs;
 
 namespace HDScheduler.API.Repositories;
 
@@ -6,6 +7,7 @@ public interface IPatientRepository
 {
     // Patient CRUD - Demographics only
     Task<List<Patient>> GetAllAsync();
+    Task<PaginatedResult<Patient>> GetAllPagedAsync(int page = 1, int pageSize = 20, string? searchTerm = null);
     Task<List<Patient>> GetAllIncludingInactiveAsync(); // Get all patients including inactive
     Task<List<Patient>> GetActiveAsync(); // Get only active patients
     Task<List<Patient>> GetTodayCompletedSessionsAsync(); // Get patients with completed sessions today

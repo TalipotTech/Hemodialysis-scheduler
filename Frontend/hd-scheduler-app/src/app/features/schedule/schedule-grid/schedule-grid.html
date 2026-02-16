@@ -4,7 +4,7 @@
       <div class="e-card-header-title">
         <div class="header-row">
           <div class="header-left">
-            <button class="e-btn e-icon-btn" (click)="goBack()">
+            <button class="e-btn e-icon-btn" (click)="goBack()" aria-label="Go back">
               <mat-icon>arrow_back</mat-icon>
             </button>
             <h2>Daily HD Schedule</h2>
@@ -16,14 +16,15 @@
               (change)="onDateChange()"
               [cssClass]="'date-picker'">
             </ejs-datepicker>
-            <button class="e-btn e-icon-btn" (click)="onRefresh()" ejs-tooltip content="Refresh Now">
+            <button class="e-btn e-icon-btn" (click)="onRefresh()" ejs-tooltip content="Refresh Now" aria-label="Refresh schedule">
               <mat-icon>refresh</mat-icon>
             </button>
             <ejs-switch
               [(checked)]="autoRefreshEnabled"
               (change)="toggleAutoRefresh()"
               [cssClass]="'auto-refresh-toggle'"
-              ejs-tooltip content="Auto-refresh every 30 seconds">
+              ejs-tooltip content="Auto-refresh every 30 seconds"
+              aria-label="Toggle auto-refresh every 30 seconds">
             </ejs-switch>
             <span class="switch-label">Auto-Refresh</span>
           </div>
@@ -40,7 +41,7 @@
             <ng-template #content>
               <!-- Statistics -->
               @if (schedule && !loading) {
-                <div class="stats-row">
+                <div class="stats-row" role="region" aria-label="Schedule statistics">
                   <div class="stat-card occupied-stat">
                     <div class="stat-icon">
                       <mat-icon>person</mat-icon>
@@ -82,7 +83,7 @@
 
               <!-- Loading Spinner -->
               @if (loading) {
-                <div class="loading-container">
+                <div class="loading-container" role="status" aria-live="polite" aria-label="Loading schedule">
                   <div class="e-spinner-pane">
                     <div class="e-spinner-inner">
                       <div class="e-spin-material"></div>
@@ -93,7 +94,7 @@
 
               <!-- Error Message -->
               @if (errorMessage && !loading) {
-                <div class="error-message">
+                <div class="error-message" role="alert" aria-live="assertive">
                   <mat-icon>error</mat-icon>
                   {{ errorMessage }}
                 </div>
@@ -108,12 +109,13 @@
                     <input type="text" 
                            placeholder="Search by patient name..." 
                            [(ngModel)]="searchText"
-                           class="search-input">
+                           class="search-input"
+                           aria-label="Search by patient name">
                   </div>
                   
                   <div class="hd-cycle-filter">
                     <mat-icon>repeat</mat-icon>
-                    <select [(ngModel)]="filterHDCycle" class="filter-select">
+                    <select [(ngModel)]="filterHDCycle" class="filter-select" aria-label="Filter by HD cycle">
                       <option value="">All HD Cycles</option>
                       @for (cycle of getUniqueHDCycles(); track cycle) {
                         <option [value]="cycle">{{ cycle }}</option>
@@ -175,7 +177,7 @@
                 </div>
 
                 <div class="grid-navigation-wrapper">
-                  <button class="e-btn e-fab nav-button nav-button-left" (click)="goToPreviousDay()" ejs-tooltip content="Previous Day">
+                  <button class="e-btn e-fab nav-button nav-button-left" (click)="goToPreviousDay()" ejs-tooltip content="Previous Day" aria-label="Go to previous day">
                     <mat-icon>chevron_left</mat-icon>
                   </button>
                   
@@ -281,12 +283,14 @@
                                       <div class="action-buttons">
                                         <button class="confirm-btn"
                                                 (click)="$event.stopPropagation(); confirmSuggestedSession(slot.slotID, bed)"
-                                                title="Activate patient and start treatment">
+                                                title="Activate patient and start treatment"
+                                                aria-label="Activate patient and start treatment">
                                           <mat-icon>play_arrow</mat-icon>
                                         </button>
                                         <button class="edit-btn"
                                                 (click)="$event.stopPropagation(); editSuggestedSession(slot.slotID, bed)"
-                                                title="Modify schedule details">
+                                                title="Modify schedule details"
+                                                aria-label="Modify schedule details">
                                           <mat-icon>edit</mat-icon>
                                         </button>
                                       </div>
@@ -302,12 +306,14 @@
                                       <div class="action-buttons horizontal">
                                         <button class="view-btn"
                                                 ejs-tooltip content="View Session Details"
+                                                aria-label="View session details"
                                                 (click)="$event.stopPropagation(); onBedClick(slot.slotID, bed)">
                                           <mat-icon>visibility</mat-icon>
                                         </button>
                                         @if (getBed(slot.slotID, bed)?.status === 'occupied') {
                                           <button class="complete-btn"
                                                   ejs-tooltip content="Mark as Completed"
+                                                  aria-label="Mark treatment as completed"
                                                   (click)="$event.stopPropagation(); completeActiveSession(getBed(slot.slotID, bed))"
                                                   title="Mark treatment as completed">
                                             <mat-icon>check_circle</mat-icon>
@@ -316,6 +322,7 @@
                                         @if (getBed(slot.slotID, bed)?.status === 'occupied' || getBed(slot.slotID, bed)?.status === 'completed') {
                                           <button class="edit-btn"
                                                   ejs-tooltip content="Edit Session"
+                                                  aria-label="Edit session"
                                                   (click)="$event.stopPropagation(); onBedClick(slot.slotID, bed)">
                                             <mat-icon>edit</mat-icon>
                                           </button>
@@ -329,7 +336,8 @@
                                     <span>Available</span>
                                     <button class="quick-assign-btn"
                                             (click)="$event.stopPropagation(); onQuickAssign(slot.slotID, bed)"
-                                            title="Quick assign walk-in patient">
+                                            title="Quick assign walk-in patient"
+                                            aria-label="Quick assign walk-in patient">
                                       <mat-icon>add</mat-icon>
                                     </button>
                                   </div>
@@ -341,6 +349,51 @@
                       }
                     </div>
 
+                    <!-- Unassigned Pre-Scheduled Patients (Need Bed Assignment) -->
+                    @if (schedule.unassignedPreScheduled && schedule.unassignedPreScheduled.length > 0) {
+                      <div class="unassigned-section" role="region" aria-label="Patients awaiting bed assignment">
+                        <div class="unassigned-header">
+                          <mat-icon class="warning-icon">warning</mat-icon>
+                          <h3>Patients Awaiting Bed Assignment ({{ schedule.unassignedPreScheduled.length }})</h3>
+                          <p>These patients are scheduled for today but don't have a bed number assigned yet.</p>
+                        </div>
+                        <div class="unassigned-grid">
+                          @for (session of schedule.unassignedPreScheduled; track session.scheduleId) {
+                            <div class="unassigned-card" (click)="assignBedToUnassignedPatient(session)">
+                              <div class="unassigned-patient-info">
+                                <div class="patient-avatar">
+                                  <mat-icon>person</mat-icon>
+                                </div>
+                                <div class="patient-details">
+                                  <h4>{{ session.patient.name }}</h4>
+                                  <span class="patient-meta">
+                                    <mat-icon>badge</mat-icon>
+                                    MRN: {{ session.patient.mrn }}
+                                  </span>
+                                  <span class="patient-meta">
+                                    <mat-icon>cake</mat-icon>
+                                    Age: {{ session.patient.age }}
+                                  </span>
+                                  <span class="patient-meta">
+                                    <mat-icon>repeat</mat-icon>
+                                    {{ session.hdCycle }}
+                                  </span>
+                                </div>
+                              </div>
+                              <div class="unassigned-actions">
+                                <button class="assign-bed-btn" 
+                                        (click)="$event.stopPropagation(); assignBedToUnassignedPatient(session)"
+                                        title="Assign to available bed">
+                                  <mat-icon>meeting_room</mat-icon>
+                                  <span>Assign Bed</span>
+                                </button>
+                              </div>
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+
                     @if (schedule.slots.length === 0) {
                       <div class="empty-state">
                         <mat-icon>event_busy</mat-icon>
@@ -350,7 +403,7 @@
                     }
                   </div>
 
-                  <button class="e-btn e-fab nav-button nav-button-right" (click)="goToNextDay()" ejs-tooltip content="Next Day">
+                  <button class="e-btn e-fab nav-button nav-button-right" (click)="goToNextDay()" ejs-tooltip content="Next Day" aria-label="Go to next day">
                     <mat-icon>chevron_right</mat-icon>
                   </button>
                 </div>
@@ -362,7 +415,7 @@
           <e-tabitem [header]="{'text': 'Future Bed Schedule'}">
             <ng-template #content>
               @if (loading) {
-                <div class="loading-container">
+                <div class="loading-container" role="status" aria-live="polite" aria-label="Loading future sessions">
                   <div class="e-spinner-pane">
                     <div class="e-spinner-inner">
                       <div class="e-spin-material"></div>

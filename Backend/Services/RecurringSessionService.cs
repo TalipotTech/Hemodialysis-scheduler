@@ -38,6 +38,15 @@ public class RecurringSessionService : IRecurringSessionService
 
         foreach (var nextDate in nextDates)
         {
+            // Check if a session already exists for this patient on this date (prevent duplicates)
+            var existingSession = await _scheduleRepository.GetByPatientAndDateAsync(baseSession.PatientID, nextDate);
+            if (existingSession != null && !existingSession.IsDischarged && !existingSession.IsMovedToHistory)
+            {
+                _logger.LogInformation("Skipping duplicate: Patient {PatientId} already has session {ScheduleId} on {Date}",
+                    baseSession.PatientID, existingSession.ScheduleID, nextDate.ToString("yyyy-MM-dd"));
+                continue;
+            }
+
             // Create pre-scheduled session with basic info only
             var recurringSession = new HDSchedule
             {
@@ -91,21 +100,49 @@ public class RecurringSessionService : IRecurringSessionService
     public List<DateTime> CalculateNextSessionDates(string hdCycle, DateTime startDate, int daysAhead)
     {
         var dates = new List<DateTime>();
-        var daysOfWeek = ParseHDCycleToDays(hdCycle);
+        if (string.IsNullOrEmpty(hdCycle)) return dates;
 
+        var cycle = hdCycle.Trim().ToUpper();
+        var endDate = startDate.AddDays(daysAhead);
+
+        // Handle interval-based cycles with actual date arithmetic
+        int? intervalDays = null;
+        if (cycle.Contains("EVERY 2 DAYS") || cycle.Contains("ALTERNATE") || cycle.Contains("EVERY OTHER DAY"))
+            intervalDays = 2;
+        else if (cycle.Contains("EVERY 3 DAYS"))
+            intervalDays = 3;
+        else if (cycle.Contains("EVERY 4 DAYS"))
+            intervalDays = 4;
+        else if (cycle.Contains("EVERY 5 DAYS"))
+            intervalDays = 5;
+        else if (cycle.Contains("EVERY WEEK") || cycle.Contains("WEEKLY"))
+            intervalDays = 7;
+
+        if (intervalDays.HasValue)
+        {
+            // Use actual date intervals from the start date
+            var currentDate = startDate.AddDays(intervalDays.Value);
+            while (currentDate <= endDate)
+            {
+                dates.Add(currentDate);
+                currentDate = currentDate.AddDays(intervalDays.Value);
+            }
+            return dates;
+        }
+
+        // Handle day-of-week based cycles (MWF, TTS, Daily, etc.)
+        var daysOfWeek = ParseHDCycleToDays(hdCycle);
         if (!daysOfWeek.Any())
             return dates;
 
-        var currentDate = startDate.AddDays(1); // Start from next day
-        var endDate = startDate.AddDays(daysAhead); // Look ahead until discharge (90 days default)
-
-        while (currentDate <= endDate)
+        var dayIterator = startDate.AddDays(1); // Start from next day
+        while (dayIterator <= endDate)
         {
-            if (daysOfWeek.Contains(currentDate.DayOfWeek))
+            if (daysOfWeek.Contains(dayIterator.DayOfWeek))
             {
-                dates.Add(currentDate);
+                dates.Add(dayIterator);
             }
-            currentDate = currentDate.AddDays(1);
+            dayIterator = dayIterator.AddDays(1);
         }
 
         return dates;
@@ -176,27 +213,8 @@ public class RecurringSessionService : IRecurringSessionService
         {
             days.AddRange(new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday });
         }
-        // Check for "Every X days" patterns
-        else if (hdCycle.Contains("EVERY 2 DAYS"))
-        {
-            // Every 2 days ~= 3-4x/week, use MWF pattern
-            days.AddRange(new[] { DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday });
-        }
-        else if (hdCycle.Contains("EVERY 3 DAYS"))
-        {
-            // Every 3 days ~= 2-3x/week
-            days.AddRange(new[] { DayOfWeek.Monday, DayOfWeek.Thursday });
-        }
-        else if (hdCycle.Contains("EVERY 4 DAYS") || hdCycle.Contains("EVERY 5 DAYS"))
-        {
-            // Every 4-5 days ~= 1-2x/week
-            days.AddRange(new[] { DayOfWeek.Monday });
-        }
-        else if (hdCycle.Contains("EVERY WEEK"))
-        {
-            // Once per week
-            days.AddRange(new[] { DayOfWeek.Monday });
-        }
+        // "Every X days" and "Every week" patterns are now handled by interval logic
+        // in CalculateNextSessionDates() -- they no longer map to fixed weekdays
         // Legacy patterns for backward compatibility
         else if (hdCycle.Contains("6X"))
         {

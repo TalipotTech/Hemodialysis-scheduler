@@ -1,14 +1,13 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-// import { environment } from '../../../environments/environment';
+import { environment } from '../../../environments/environment.development';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ReservationService {
-  // Temporarily hardcoded for local development
-  private apiUrl = 'http://localhost:5000/api/reservation';
+  private apiUrl = `${environment.apiUrl}/api/reservation`;
 
   constructor(private http: HttpClient) { }
 

@@ -1,6 +1,7 @@
 using Dapper;
 using HDScheduler.API.Data;
 using HDScheduler.API.Models;
+using HDScheduler.API.DTOs;
 
 namespace HDScheduler.API.Repositories;
 
@@ -47,6 +48,43 @@ public class PatientRepository : IPatientRepository
         return patients.ToList();
     }
 
+    public async Task<PaginatedResult<Patient>> GetAllPagedAsync(int page = 1, int pageSize = 20, string? searchTerm = null)
+    {
+        var whereClause = "WHERE p.IsActive = 1";
+        var parameters = new DynamicParameters();
+        
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+        {
+            whereClause += " AND (p.Name LIKE @Search OR p.MRN LIKE @Search OR p.ContactNumber LIKE @Search)";
+            parameters.Add("Search", $"%{searchTerm}%");
+        }
+        
+        parameters.Add("Offset", (page - 1) * pageSize);
+        parameters.Add("PageSize", pageSize);
+
+        var countQuery = $@"SELECT COUNT(*) FROM Patients p {whereClause}";
+        
+        var dataQuery = $@"
+            SELECT 
+                p.PatientID, p.MRN, p.Name, p.Age, p.Gender, 
+                p.ContactNumber, p.EmergencyContact, p.Address, p.GuardianName,
+                p.IsActive, p.CreatedAt, p.UpdatedAt,
+                p.DryWeight, p.HDCycle, p.HDFrequency, p.PreferredSlotID, p.HDStartDate, p.DialyserType,
+                p.DialyserModel, p.PrescribedDuration, p.PrescribedBFR, p.DialysatePrescription,
+                p.DialyserCount, p.BloodTubingCount, p.TotalDialysisCompleted,
+                p.DialysersPurchased, p.BloodTubingPurchased
+            FROM Patients p
+            {whereClause}
+            ORDER BY p.CreatedAt DESC
+            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+
+        using var connection = _context.CreateConnection();
+        var totalCount = await connection.QuerySingleAsync<int>(countQuery, parameters);
+        var patients = (await connection.QueryAsync<Patient>(dataQuery, parameters)).ToList();
+        
+        return PaginatedResult<Patient>.Create(patients, totalCount, page, pageSize);
+    }
+
     public async Task<List<Patient>> GetAllIncludingInactiveAsync()
     {
         var query = @"
@@ -90,11 +128,9 @@ public class PatientRepository : IPatientRepository
     public async Task<List<Patient>> GetActiveAsync()
     {
         // Returns patients with TODAY'S active sessions that have been MANUALLY ACTIVATED
-        // Excludes auto-generated "Pre-Scheduled" sessions until they're explicitly activated
-        // A session is considered "manually activated" if:
-        // 1. SessionStatus is 'Active' or 'In Progress' (manually activated), OR
-        // 2. TreatmentStartTime has been set (treatment has begun), OR
-        // 3. SessionStatus is NULL but not Pre-Scheduled/Reserved
+        // Only shows patients currently undergoing treatment (Active or In Progress)
+        // Excludes: Pre-Scheduled (not yet activated), Completed (treatment done), 
+        //           Discharged, Ready-For-Discharge, and NULL status sessions
         var query = @"
             SELECT 
                 p.PatientID, p.MRN, p.Name, p.Age, p.Gender, 
@@ -114,12 +150,9 @@ public class PatientRepository : IPatientRepository
             LEFT JOIN Staff n ON h.AssignedNurse = n.StaffID
             WHERE p.IsActive = 1 
               AND h.IsDischarged = 0
+              AND h.IsMovedToHistory = 0
               AND CAST(h.SessionDate AS DATE) = CAST(GETDATE() AS DATE)
-              AND (
-                h.SessionStatus IN ('Active', 'In Progress', 'Completed')
-                OR h.TreatmentStartTime IS NOT NULL 
-                OR (h.SessionStatus IS NULL)
-              )
+              AND h.SessionStatus IN ('Active', 'In Progress', 'Ready-For-Discharge')
             ORDER BY h.SlotID, h.BedNumber";
         using var connection = _context.CreateConnection();
         var patients = await connection.QueryAsync<Patient>(query);
@@ -177,8 +210,8 @@ public class PatientRepository : IPatientRepository
             LEFT JOIN Staff n ON h.AssignedNurse = n.StaffID
             WHERE h.SessionStatus = 'Completed'
               AND h.IsDischarged = 1
-              AND CAST(h.UpdatedAt AS DATE) BETWEEN @StartDate AND @EndDate
-            ORDER BY h.UpdatedAt DESC, h.ScheduleID DESC";
+              AND CAST(h.SessionDate AS DATE) BETWEEN @StartDate AND @EndDate
+            ORDER BY h.SessionDate DESC, h.UpdatedAt DESC, h.ScheduleID DESC";
         using var connection = _context.CreateConnection();
         var patients = await connection.QueryAsync<Patient>(query, new { StartDate = startDate, EndDate = endDate });
         return patients.ToList();

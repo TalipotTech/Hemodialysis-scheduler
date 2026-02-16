@@ -4,10 +4,10 @@
       <div class="e-card-header-title">
         <div class="header-row">
           <div class="header-left">
-            <button class="e-btn e-icon-btn" (click)="goHome()" title="Home">
+            <button class="e-btn e-icon-btn" (click)="goHome()" title="Home" aria-label="Go to home page">
               <mat-icon>home</mat-icon>
             </button>
-            <button class="e-btn e-icon-btn" (click)="goBack()" title="Back">
+            <button class="e-btn e-icon-btn" (click)="goBack()" title="Back" aria-label="Go back">
               <mat-icon>arrow_back</mat-icon>
             </button>
             <h2>Patient Management</h2>
@@ -17,7 +17,8 @@
                      [(ngModel)]="globalSearchTerm" 
                      (input)="onGlobalSearch()" 
                      placeholder="Search all patients by name, MRN, or phone"
-                     class="global-search-field">
+                     class="global-search-field"
+                     aria-label="Search all patients by name, MRN, or phone">
             </div>
           </div>
           <div class="header-actions">
@@ -27,7 +28,7 @@
                 READ-ONLY ACCESS
               </span>
             }
-            <button class="e-btn e-icon-btn refresh-button" (click)="onRefresh()" title="Refresh">
+            <button class="e-btn e-icon-btn refresh-button" (click)="onRefresh()" title="Refresh" aria-label="Refresh patient list">
               <mat-icon>refresh</mat-icon>
             </button>
             @if (!isReadOnly) {
@@ -47,7 +48,7 @@
         <div class="global-search-results">
           <div class="search-results-header">
             <h3>Search Results ({{globalSearchResults.length}} patients)</h3>
-            <button class="e-btn e-icon-btn" (click)="showGlobalSearchResults = false">
+            <button class="e-btn e-icon-btn" (click)="showGlobalSearchResults = false" aria-label="Close search results">
               <mat-icon>close</mat-icon>
             </button>
           </div>
@@ -71,13 +72,13 @@
             
             <ng-template #globalActionsTemplate let-data>
               <div class="action-buttons">
-                <button class="e-btn e-small e-info" (click)="onScheduleHD(data)" title="Schedule HD">
+                <button class="e-btn e-small e-info" (click)="onScheduleHD(data)" title="Schedule HD" aria-label="Schedule HD session">
                   <mat-icon>event_available</mat-icon>
                 </button>
-                <button class="e-btn e-small e-primary" (click)="onEditPatient(data)" title="Edit">
+                <button class="e-btn e-small e-primary" (click)="onEditPatient(data)" title="Edit" aria-label="Edit patient">
                   <mat-icon>edit</mat-icon>
                 </button>
-                <button class="e-btn e-small e-info" (click)="onViewHistory(data)" title="History">
+                <button class="e-btn e-small e-info" (click)="onViewHistory(data)" title="History" aria-label="View patient history">
                   <mat-icon>history</mat-icon>
                 </button>
               </div>
@@ -181,12 +182,13 @@
                          [(ngModel)]="reservedSearchTerm" 
                          (input)="onReservedSearch()" 
                          placeholder="Search pre-scheduled patients"
-                         class="search-field">
+                         class="search-field"
+                         aria-label="Search pre-scheduled patients">
                 </div>
 
                 <!-- Loading -->
                 @if (loadingReserved) {
-                  <div class="loading-container">
+                  <div class="loading-container" role="status" aria-live="polite" aria-label="Loading pre-scheduled patients">
                     <div class="e-spinner-pane">
                       <div class="e-spinner-inner">
                         <div class="e-spin-material"></div>
@@ -198,6 +200,17 @@
                 <!-- Reserved Grid - GROUPED VIEW for Today/Tomorrow -->
                 @if (!loadingReserved && filteredReservedPatients.length > 0) {
                   
+                  <!-- Patient Name Template for Pre-Schedule grids -->
+                  <ng-template #reservedNameTemplate let-data>
+                    <div class="patient-name-cell clickable" 
+                         (click)="openPatientInfoDialog(data)"
+                         style="cursor: pointer; display: flex; align-items: center; gap: 6px; color: #1976d2;"
+                         title="Click to view patient details">
+                      <mat-icon style="font-size: 16px; width: 16px; height: 16px; color: #667eea;">info</mat-icon>
+                      {{ data.name }}
+                    </div>
+                  </ng-template>
+
                   <!-- Actions Template for TODAY and TOMORROW - Define BEFORE grids -->
                   <ng-template #reservedActionsTemplate let-data>
                     <div class="action-buttons">
@@ -206,7 +219,8 @@
                         <button class="e-btn e-small e-success" 
                                 (click)="onActivateReservedPatient(data); $event.stopPropagation()" 
                                 type="button"
-                                title="Activate - Start Patient's Dialysis">
+                                title="Activate - Start Patient's Dialysis"
+                                aria-label="Activate patient and start dialysis">
                           <mat-icon>play_arrow</mat-icon>
                         </button>
                       } @else {
@@ -220,19 +234,22 @@
                       <button class="e-btn e-small e-warning" 
                               (click)="onMarkLate(data); $event.stopPropagation()" 
                               type="button"
-                              title="Mark Late - Patient Running Late">
+                              title="Mark Late - Patient Running Late"
+                              aria-label="Mark patient as running late">
                         <mat-icon>schedule</mat-icon>
                       </button>
                       <button class="e-btn e-small e-warning" 
                               (click)="onReschedule(data); $event.stopPropagation()" 
                               type="button"
-                              title="Reschedule - Change Appointment Time">
+                              title="Reschedule - Change Appointment Time"
+                              aria-label="Reschedule appointment">
                         <mat-icon>event_repeat</mat-icon>
                       </button>
                       <button class="e-btn e-small e-danger" 
                               (click)="onMarkMissed(data); $event.stopPropagation()" 
                               type="button"
-                              title="Missed - Mark as No-Show">
+                              title="Missed - Mark as No-Show"
+                              aria-label="Mark patient as no-show">
                         <mat-icon>cancel</mat-icon>
                       </button>
                       
@@ -240,14 +257,16 @@
                       <button class="e-btn e-small e-danger" 
                               (click)="onFullDischargePatient(data); $event.stopPropagation()" 
                               type="button"
-                              title="Discharge - Stop Dialysis Program (Permanent)">
+                              title="Discharge - Stop Dialysis Program (Permanent)"
+                              aria-label="Discharge patient from dialysis program">
                         <mat-icon>delete_forever</mat-icon>
                       </button>
                       
                       <button class="e-btn e-small e-info" 
                               (click)="onViewReservedPatientHistory(data); $event.stopPropagation()" 
                               type="button"
-                              title="History - View Patient Records">
+                              title="History - View Patient Records"
+                              aria-label="View patient history">
                         <mat-icon>history</mat-icon>
                       </button>
                     </div>
@@ -271,7 +290,7 @@
                           (rowDataBound)="onRowDataBound($event)">
                           <e-columns>
                             <e-column field="patientId" headerText="ID" width="70"></e-column>
-                            <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                            <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                             <e-column field="mrn" headerText="MRN" width="100"></e-column>
                             <e-column field="bedNumber" headerText="Bed" width="80"></e-column>
                             <e-column field="age" headerText="Age" width="60"></e-column>
@@ -300,7 +319,7 @@
                           (rowDataBound)="onRowDataBound($event)">
                           <e-columns>
                             <e-column field="patientId" headerText="ID" width="70"></e-column>
-                            <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                            <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                             <e-column field="mrn" headerText="MRN" width="100"></e-column>
                             <e-column field="bedNumber" headerText="Bed" width="80"></e-column>
                             <e-column field="age" headerText="Age" width="60"></e-column>
@@ -329,7 +348,7 @@
                           (rowDataBound)="onRowDataBound($event)">
                           <e-columns>
                             <e-column field="patientId" headerText="ID" width="70"></e-column>
-                            <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                            <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                             <e-column field="mrn" headerText="MRN" width="100"></e-column>
                             <e-column field="bedNumber" headerText="Bed" width="80"></e-column>
                             <e-column field="age" headerText="Age" width="60"></e-column>
@@ -358,7 +377,7 @@
                           (rowDataBound)="onRowDataBound($event)">
                           <e-columns>
                             <e-column field="patientId" headerText="ID" width="70"></e-column>
-                            <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                            <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                             <e-column field="mrn" headerText="MRN" width="100"></e-column>
                             <e-column field="bedNumber" headerText="Bed" width="80"></e-column>
                             <e-column field="age" headerText="Age" width="60"></e-column>
@@ -392,7 +411,7 @@
                           (rowDataBound)="onRowDataBound($event)">
                           <e-columns>
                             <e-column field="patientId" headerText="ID" width="70"></e-column>
-                            <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                            <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                             <e-column field="mrn" headerText="MRN" width="100"></e-column>
                             <e-column field="bedNumber" headerText="Bed" width="80"></e-column>
                             <e-column field="age" headerText="Age" width="60"></e-column>
@@ -423,7 +442,7 @@
                       
                       <e-columns>
                         <e-column field="patientId" headerText="ID" width="70"></e-column>
-                        <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                        <e-column field="name" headerText="Patient Name" width="150" [template]="reservedNameTemplate"></e-column>
                         <e-column field="mrn" headerText="MRN" width="100"></e-column>
                         <e-column field="age" headerText="Age" width="60"></e-column>
                         <e-column field="gender" headerText="Gender" width="80"></e-column>
@@ -442,17 +461,20 @@
                       <div class="action-buttons">
                         <button class="e-btn e-small e-success" 
                                 (click)="onActivateReservedPatient(data)" 
-                                title="Activate - Start Patient's Dialysis">
+                                title="Activate - Start Patient's Dialysis"
+                                aria-label="Activate patient and start dialysis">
                           <mat-icon>play_arrow</mat-icon>
                         </button>
                         <button class="e-btn e-small e-info" 
                                 (click)="onViewReservedPatientHistory(data)" 
-                                title="History - View Patient Records">
+                                title="History - View Patient Records"
+                                aria-label="View patient history">
                           <mat-icon>history</mat-icon>
                         </button>
                         <button class="e-btn e-small e-primary" 
                                 (click)="onEditPatient(data)" 
-                                title="Edit Patient Details">
+                                title="Edit Patient Details"
+                                aria-label="Edit patient details">
                           <mat-icon>edit</mat-icon>
                         </button>
                       </div>
@@ -487,12 +509,13 @@
                          [(ngModel)]="searchTerm" 
                          (input)="onSearch()" 
                          placeholder="Search by name, MRN, or phone"
-                         class="search-field">
+                         class="search-field"
+                         aria-label="Search active patients by name, MRN, or phone">
                 </div>
 
                 <!-- Loading -->
                 @if (loading) {
-                  <div class="loading-container">
+                  <div class="loading-container" role="status" aria-live="polite" aria-label="Loading active patients">
                     <div class="e-spinner-pane">
                       <div class="e-spinner-inner">
                         <div class="e-spin-material"></div>
@@ -503,7 +526,7 @@
 
                 <!-- Error Message -->
                 @if (errorMessage && !loading) {
-                  <div class="error-message">
+                  <div class="error-message" role="alert" aria-live="assertive">
                     <mat-icon>error</mat-icon>
                     {{ errorMessage }}
                   </div>
@@ -561,9 +584,9 @@
                   <ng-template #sessionProgressTemplate let-data>
                     <div class="session-progress-cell">
                       <div class="progress-info">
-                        <span class="progress-text">{{ data.totalDialysisCompleted || 0 }} sessions</span>
+                        <span class="progress-text">{{ data.totalDialysisCompleted || 0 }} completed</span>
                         @if (data.sessionStatus === 'Completed') {
-                          <span class="completed-badge">✅ Completed</span>
+                          <span class="completed-badge">✅ Done</span>
                         }
                         @if (isLastSession(data) && data.sessionStatus !== 'Completed') {
                           <span class="last-session-badge">⚠️ LAST</span>
@@ -575,24 +598,25 @@
                   <!-- Actions Template -->
                   <ng-template #actionsTemplate let-data>
                     <div class="action-buttons">
-                      <button class="e-btn e-small e-info" (click)="onScheduleHD(data)" [disabled]="data.isDischarged" title="Schedule HD">
+                      <button class="e-btn e-small e-info" (click)="onScheduleHD(data)" [disabled]="data.isDischarged" title="Schedule HD" aria-label="Schedule HD session">
                         <mat-icon>event_available</mat-icon>
                       </button>
-                      <button class="e-btn e-small e-success" (click)="onQuickSchedule(data)" [disabled]="data.isDischarged" title="AI Quick">
+                      <button class="e-btn e-small e-success" (click)="onQuickSchedule(data)" [disabled]="data.isDischarged" title="AI Quick" aria-label="AI quick schedule">
                         <mat-icon>psychology</mat-icon>
                       </button>
-                      <button class="e-btn e-small e-info" (click)="onViewHistory(data)" title="History">
+                      <button class="e-btn e-small e-info" (click)="onViewHistory(data)" title="History" aria-label="View patient history">
                         <mat-icon>history</mat-icon>
                       </button>
                       @if (!isReadOnly) {
-                        <button class="e-btn e-small e-primary" (click)="onEditPatient(data)" title="Edit">
+                        <button class="e-btn e-small e-primary" (click)="onEditPatient(data)" title="Edit" aria-label="Edit patient">
                           <mat-icon>edit</mat-icon>
                         </button>
                         <!-- Complete Session Button - Marks today's dialysis as complete -->
                         <button class="e-btn e-small e-success" 
                                 (click)="onCompleteSession(data)" 
                                 [title]="getCompleteSessionButtonTitle(data)"
-                                [class.pulse-warning]="isLastSession(data)">
+                                [class.pulse-warning]="isLastSession(data)"
+                                aria-label="Complete today's dialysis session">
                           <mat-icon>check_circle</mat-icon>
                         </button>
                       }
@@ -674,12 +698,13 @@
                          [(ngModel)]="completedSearchTerm" 
                          (input)="onCompletedSearch()" 
                          placeholder="Search completed sessions"
-                         class="search-field">
+                         class="search-field"
+                         aria-label="Search completed sessions">
                 </div>
 
                 <!-- Loading -->
                 @if (loadingCompleted) {
-                  <div class="loading-container">
+                  <div class="loading-container" role="status" aria-live="polite" aria-label="Loading completed sessions">
                     <div class="e-spinner-pane">
                       <div class="e-spinner-inner">
                         <div class="e-spin-material"></div>
@@ -689,6 +714,17 @@
                 }
 
                 <!-- Completed Grid -->
+                <!-- Completed Name Template -->
+                <ng-template #completedNameTemplate let-data>
+                  <div class="patient-name-cell clickable" 
+                       (click)="openPatientInfoDialog(data)"
+                       style="cursor: pointer; display: flex; align-items: center; gap: 6px; color: #1976d2;"
+                       title="Click to view patient details">
+                    <mat-icon style="font-size: 16px; width: 16px; height: 16px; color: #667eea;">info</mat-icon>
+                    {{ data.name }}
+                  </div>
+                </ng-template>
+
                 @if (!loadingCompleted && filteredCompletedSessions.length > 0) {
                   <ejs-grid
                     [dataSource]="filteredCompletedSessions"
@@ -700,7 +736,7 @@
                     
                     <e-columns>
                       <e-column field="patientID" headerText="ID" width="70"></e-column>
-                      <e-column field="name" headerText="Patient Name" width="150"></e-column>
+                      <e-column field="name" headerText="Patient Name" width="150" [template]="completedNameTemplate"></e-column>
                       <e-column field="mrn" headerText="MRN" width="100"></e-column>
                       <e-column field="age" headerText="Age" width="60"></e-column>
                       <e-column field="gender" headerText="Gender" width="80"></e-column>
@@ -733,13 +769,15 @@
                     <div class="action-buttons">
                       <button class="e-btn e-small e-info" 
                               (click)="onViewHistory(data)" 
-                              title="History - View All Session Details">
+                              title="History - View All Session Details"
+                              aria-label="View all session details">
                         <mat-icon>history</mat-icon>
                       </button>
                       @if (!isReadOnly && isLastSession(data)) {
                         <button class="e-btn e-small e-danger" 
                                 (click)="onFullDischargePatient(data)" 
                                 title="Discharge - Remove Patient from Active Program (Last Session)"
+                                aria-label="Discharge patient from active program"
                                 style="background: linear-gradient(135deg, #ff6b6b, #ff8787) !important; font-weight: 600;">
                           <mat-icon>logout</mat-icon>
                         </button>
@@ -774,12 +812,13 @@
                          [(ngModel)]="dischargedSearchTerm" 
                          (input)="onDischargedSearch()" 
                          placeholder="Search discharged patients"
-                         class="search-field">
+                         class="search-field"
+                         aria-label="Search discharged patients">
                 </div>
 
                 <!-- Loading -->
                 @if (loadingDischarged) {
-                  <div class="loading-container">
+                  <div class="loading-container" role="status" aria-live="polite" aria-label="Loading discharged patients">
                     <div class="e-spinner-pane">
                       <div class="e-spinner-inner">
                         <div class="e-spin-material"></div>
@@ -789,6 +828,17 @@
                 }
 
                 <!-- Discharged Grid -->
+                <!-- Discharged Name Template -->
+                <ng-template #dischargedNameTemplate let-data>
+                  <div class="patient-name-cell clickable" 
+                       (click)="openPatientInfoDialog(data)"
+                       style="cursor: pointer; display: flex; align-items: center; gap: 6px; color: #1976d2;"
+                       title="Click to view patient details">
+                    <mat-icon style="font-size: 16px; width: 16px; height: 16px; color: #667eea;">info</mat-icon>
+                    {{ data.name }}
+                  </div>
+                </ng-template>
+
                 @if (!loadingDischarged && filteredDischargedPatients.length > 0) {
                   <ejs-grid
                     [dataSource]="filteredDischargedPatients"
@@ -800,7 +850,7 @@
                     
                     <e-columns>
                       <e-column field="patientID" headerText="ID" width="70"></e-column>
-                      <e-column field="name" headerText="Name" width="150"></e-column>
+                      <e-column field="name" headerText="Name" width="150" [template]="dischargedNameTemplate"></e-column>
                       <e-column field="mrn" headerText="MRN" width="100"></e-column>
                       <e-column field="age" headerText="Age" width="60"></e-column>
                       <e-column field="totalDialysisCompleted" headerText="Sessions" width="100"></e-column>

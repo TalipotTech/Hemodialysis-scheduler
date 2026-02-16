@@ -26,7 +26,7 @@ public class PatientActivityRepository : IPatientActivityRepository
         var query = @"
             INSERT INTO PatientActivityLog (PatientID, ScheduleID, ActivityDate, ActivityType, Reason, Details, RecordedBy, OldDateTime, NewDateTime, CreatedAt)
             VALUES (@PatientID, @ScheduleID, @ActivityDate, @ActivityType, @Reason, @Details, @RecordedBy, @OldDateTime, @NewDateTime, @CreatedAt);
-            SELECT last_insert_rowid();";
+            SELECT CAST(SCOPE_IDENTITY() AS INT);";
 
         using var connection = _context.CreateConnection();
         return await connection.ExecuteScalarAsync<int>(query, activity);

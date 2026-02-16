@@ -46,8 +46,7 @@ public class HDScheduleController : ControllerBase
     }
 
     [HttpGet]
-    [AllowAnonymous]
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")] // All roles can view schedules
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<List<HDSchedule>>>> GetAllSchedules()
     {
         try
@@ -62,8 +61,27 @@ public class HDScheduleController : ControllerBase
         }
     }
 
+    [HttpGet("paged")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
+    public async Task<ActionResult<ApiResponse<PaginatedResult<HDSchedule>>>> GetSchedulesPaged(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] string? status = null)
+    {
+        try
+        {
+            var result = await _scheduleRepository.GetAllPagedAsync(page, pageSize, status);
+            return Ok(ApiResponse<PaginatedResult<HDSchedule>>.SuccessResponse(result));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving paginated HD schedules");
+            return StatusCode(500, ApiResponse<PaginatedResult<HDSchedule>>.ErrorResponse("An error occurred while retrieving schedules"));
+        }
+    }
+
     [HttpGet("debug/today")]
-    [AllowAnonymous] // Temporary debug endpoint - remove in production
+    [Authorize(Roles = "Admin,HOD")]
     public async Task<ActionResult> GetTodaySchedulesDebug()
     {
         try
@@ -115,9 +133,11 @@ public class HDScheduleController : ControllerBase
         try
         {
             var targetDate = date ?? DateTime.Today;
-            var schedules = await _scheduleRepository.GetBySlotAndDateAsync(slotId, targetDate);
+            // Use the bed-check query that includes completed/history sessions
+            // so occupied beds are always shown correctly regardless of date
+            var schedules = await _scheduleRepository.GetAllBySlotAndDateForBedCheckAsync(slotId, targetDate);
             
-            _logger.LogInformation($"GetSlotSchedule: Slot={slotId}, Date={targetDate:yyyy-MM-dd}, ExcludeScheduleId={excludeScheduleId}");
+            _logger.LogInformation($"GetSlotSchedule: Slot={slotId}, Date={targetDate:yyyy-MM-dd}, ExcludeScheduleId={excludeScheduleId}, Found={schedules.Count} sessions");
             
             // Get actual bed capacity from Slots table
             using var connection = _context.CreateConnection();
@@ -125,43 +145,41 @@ public class HDScheduleController : ControllerBase
                 "SELECT MaxBeds FROM Slots WHERE SlotID = @SlotID",
                 new { SlotID = slotId });
             
-            // Default to 10 if not found
-            if (maxBeds == 0) maxBeds = 10;
+            // Fallback if slot not found in DB (should never happen with valid slot data)
+            if (maxBeds == 0) 
+            {
+                maxBeds = 15; // Match typical hospital ward capacity
+                _logger.LogWarning("Slot {SlotId} has no MaxBeds configured in DB, using default fallback of {MaxBeds}", slotId, maxBeds);
+            }
             
             _logger.LogInformation($"GetSlotSchedule for Slot {slotId}, Date {targetDate:yyyy-MM-dd}: Found {schedules.Count} schedules, MaxBeds={maxBeds}");
             
             // Create bed availability map using actual capacity
+            // The query already returns ALL non-cancelled sessions with a bed (including completed/history)
             var beds = new List<object>();
             for (int bedNum = 1; bedNum <= maxBeds; bedNum++)
             {
-                var occupiedSchedule = schedules.FirstOrDefault(s => 
-                    s.BedNumber == bedNum && 
-                    !s.IsDischarged && 
-                    !s.IsMovedToHistory &&
-                    (!excludeScheduleId.HasValue || s.ScheduleID != excludeScheduleId.Value)); // Exclude current session when editing
+                var occupiedSchedule = schedules.FirstOrDefault(s => s.BedNumber == bedNum);
                 
                 string bedStatus = "available";
                 if (occupiedSchedule != null)
                 {
-                    // Determine status based on session date and discharge status
-                    if (occupiedSchedule.SessionDate.Date < DateTime.Today)
+                    // Any session assigned to this bed means it's occupied
+                    var status = (occupiedSchedule.SessionStatus ?? "").ToLower();
+                    if (status == "pre-scheduled")
                     {
-                        bedStatus = "completed"; // Past session
+                        bedStatus = "pre-scheduled";
                     }
-                    else if (occupiedSchedule.SessionDate.Date > DateTime.Today)
+                    else if (status == "completed" || occupiedSchedule.IsMovedToHistory)
                     {
-                        bedStatus = "pre-scheduled"; // Future session
-                    }
-                    else if (occupiedSchedule.SessionStatus == "Pre-Scheduled")
-                    {
-                        bedStatus = "pre-scheduled"; // Today but not yet activated
+                        bedStatus = "occupied"; // Completed but bed was used - mark as occupied
                     }
                     else
                     {
-                        bedStatus = "occupied"; // Active session today
+                        bedStatus = "occupied"; // Active session
                     }
                     
-                    _logger.LogInformation($"  Bed {bedNum}: {bedStatus} - Patient: {occupiedSchedule.PatientName} (ScheduleID: {occupiedSchedule.ScheduleID})");
+                    _logger.LogInformation($"  Bed {bedNum}: {bedStatus} - Patient: {occupiedSchedule.PatientName} (ScheduleID: {occupiedSchedule.ScheduleID}, Status: {occupiedSchedule.SessionStatus})");
                 }
                 
                 beds.Add(new
@@ -775,7 +793,7 @@ public class HDScheduleController : ControllerBase
     }
 
     [HttpPut("{id}/activate")]
-    [AllowAnonymous] // Temporarily allow anonymous for debugging
+    [Authorize(Roles = "Admin,Doctor,Nurse")]
     public async Task<ActionResult<ApiResponse<bool>>> ActivateSession(int id)
     {
         try
@@ -788,24 +806,64 @@ public class HDScheduleController : ControllerBase
                 return NotFound(ApiResponse<bool>.ErrorResponse("Schedule not found"));
             }
 
-            // Update session status to indicate it's active (in treatment)
-            // Only update SessionStatus - don't update StartTime as it may not exist in database
-            var updates = new Dictionary<string, object>
+            // Auto-assign a bed if the session doesn't have one
+            if (!schedule.BedNumber.HasValue || schedule.BedNumber == 0)
             {
-                { "SessionStatus", "In Progress" }
-            };
-            
-            var result = await _scheduleRepository.PartialUpdateAsync(id, updates);
-            
-            if (result)
-            {
-                _logger.LogInformation($"✅ Session {id} activated successfully");
-                return Ok(ApiResponse<bool>.SuccessResponse(true, "Session activated successfully"));
+                if (!schedule.SlotID.HasValue || schedule.SlotID == 0)
+                {
+                    return BadRequest(ApiResponse<bool>.ErrorResponse("Session has no slot assigned. Cannot auto-assign bed."));
+                }
+                
+                var availableBed = await _bedAssignmentService.GetNextAvailableBedAsync(
+                    schedule.SlotID.Value, schedule.SessionDate, schedule.ScheduleID);
+                
+                if (availableBed.HasValue)
+                {
+                    _logger.LogInformation($"Auto-assigned bed {availableBed.Value} for session {id} in slot {schedule.SlotID}");
+                    
+                    var updates = new Dictionary<string, object>
+                    {
+                        { "SessionStatus", "In Progress" },
+                        { "BedNumber", availableBed.Value }
+                    };
+                    
+                    var result = await _scheduleRepository.PartialUpdateAsync(id, updates);
+                    
+                    if (result)
+                    {
+                        _logger.LogInformation($"Session {id} activated with auto-assigned bed {availableBed.Value}");
+                        return Ok(ApiResponse<bool>.SuccessResponse(true, $"Session activated successfully. Bed {availableBed.Value} auto-assigned."));
+                    }
+                    else
+                    {
+                        return StatusCode(500, ApiResponse<bool>.ErrorResponse("Failed to activate session"));
+                    }
+                }
+                else
+                {
+                    return BadRequest(ApiResponse<bool>.ErrorResponse(
+                        "No beds available in this shift. Cannot activate session without a bed."));
+                }
             }
             else
             {
-                _logger.LogWarning($"⚠️ Failed to update session {id}");
-                return StatusCode(500, ApiResponse<bool>.ErrorResponse("Failed to activate session"));
+                // Session already has a bed, just activate it
+                var updates = new Dictionary<string, object>
+                {
+                    { "SessionStatus", "In Progress" }
+                };
+                
+                var result = await _scheduleRepository.PartialUpdateAsync(id, updates);
+                
+                if (result)
+                {
+                    _logger.LogInformation($"Session {id} activated successfully (bed {schedule.BedNumber})");
+                    return Ok(ApiResponse<bool>.SuccessResponse(true, "Session activated successfully"));
+                }
+                else
+                {
+                    return StatusCode(500, ApiResponse<bool>.ErrorResponse("Failed to activate session"));
+                }
             }
         }
         catch (Exception ex)

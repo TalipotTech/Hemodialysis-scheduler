@@ -16,6 +16,7 @@ import { Location } from '@angular/common';
 import { UserManagementService, User, CreateUserRequest, UpdateUserRequest } from '../../services/user-management.service';
 import { UserDialogComponent } from './user-dialog.component';
 import { PasswordResetDialogComponent } from './password-reset-dialog.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../shared/dialogs/confirm-dialog.component';
 
 @Component({
   selector: 'app-user-management',
@@ -162,7 +163,20 @@ export class UserManagementComponent implements OnInit {
   }
 
   deleteUser(user: User): void {
-    if (confirm(`Are you sure you want to delete user "${user.username}"? This action cannot be undone.`)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Delete User',
+        message: `Are you sure you want to delete user "${user.username}"? This action cannot be undone.`,
+        confirmText: 'Delete',
+        icon: 'delete',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
       this.userService.deleteUser(user.userID).subscribe({
         next: (response) => {
           if (response.success) {
@@ -175,12 +189,25 @@ export class UserManagementComponent implements OnInit {
           console.error('Error deleting user:', error);
         }
       });
-    }
+    });
   }
 
   toggleUserStatus(user: User): void {
     const action = user.isActive ? 'disable' : 'enable';
-    if (confirm(`Are you sure you want to ${action} user "${user.username}"?`)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: `${action.charAt(0).toUpperCase() + action.slice(1)} User`,
+        message: `Are you sure you want to ${action} user "${user.username}"?`,
+        confirmText: action.charAt(0).toUpperCase() + action.slice(1),
+        icon: user.isActive ? 'person_off' : 'person',
+        color: user.isActive ? 'warn' : 'primary'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
       this.userService.toggleUserStatus(user.userID).subscribe({
         next: (response) => {
           if (response.success) {
@@ -193,7 +220,7 @@ export class UserManagementComponent implements OnInit {
           console.error(`Error ${action}ing user:`, error);
         }
       });
-    }
+    });
   }
 
   resetPassword(id: number, newPassword: string): void {

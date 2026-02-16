@@ -20,12 +20,28 @@ export interface BedAssignment {
 export interface DailyScheduleResponse {
   date: Date;
   slots: SlotSchedule[];
+  unassignedPreScheduled?: UnassignedSession[];
   statistics?: {
     totalActivePatients: number;
     totalReservedPatients: number;
     activeSessionsToday: number;
     preScheduledSessionsToday: number;
+    unassignedPreScheduledCount?: number;
     futureSessionsCount: number;
+  };
+}
+
+export interface UnassignedSession {
+  scheduleId: number;
+  sessionDate: string;
+  sessionStatus: string;
+  hdCycle: string;
+  patient: {
+    id: number;
+    name: string;
+    mrn: string;
+    age: number;
+    hdFrequency: number;
   };
 }
 

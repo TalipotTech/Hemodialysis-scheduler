@@ -38,8 +38,7 @@ public class ScheduleController : ControllerBase
     }
 
     [HttpGet("daily")]
-    [AllowAnonymous] // Temporarily disabled auth for debugging
-    // [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")] // All medical staff can view daily schedule
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse,Technician")]
     public async Task<ActionResult<ApiResponse<object>>> GetDailySchedule([FromQuery] string? date = null)
     {
         try
@@ -365,6 +364,55 @@ public class ScheduleController : ControllerBase
         {
             _logger.LogError(ex, "Error retrieving daily schedule");
             return StatusCode(500, ApiResponse<object>.ErrorResponse("An error occurred while retrieving the daily schedule"));
+        }
+    }
+
+    /// <summary>
+    /// Assigns a patient to a specific bed in a slot for a given date
+    /// </summary>
+    [HttpPost("assign")]
+    [Authorize(Roles = "Admin,HOD,Doctor,Nurse")]
+    public async Task<ActionResult<ApiResponse<int>>> AssignBed([FromBody] HDScheduler.API.Models.AssignBedRequest request)
+    {
+        try
+        {
+            _logger.LogInformation($"AssignBed: PatientID={request.PatientID}, SlotID={request.SlotID}, Bed={request.BedNumber}, Date={request.AssignmentDate:yyyy-MM-dd}");
+
+            // Validate bed availability
+            var validation = await _bedAssignmentService.ValidateBedAssignmentAsync(
+                0, // new assignment, no existing schedule
+                request.SlotID,
+                request.BedNumber,
+                request.AssignmentDate);
+
+            if (!validation.IsValid)
+            {
+                return BadRequest(ApiResponse<int>.ErrorResponse(validation.Message));
+            }
+
+            // Create bed assignment record
+            using var connection = _context.CreateConnection();
+            var insertQuery = @"
+                INSERT INTO BedAssignments (PatientID, SlotID, BedNumber, AssignmentDate, IsActive, CreatedAt)
+                VALUES (@PatientID, @SlotID, @BedNumber, @AssignmentDate, 1, GETUTCDATE());
+                SELECT CAST(SCOPE_IDENTITY() AS INT)";
+
+            var assignmentId = await connection.QuerySingleAsync<int>(insertQuery, new
+            {
+                request.PatientID,
+                request.SlotID,
+                request.BedNumber,
+                request.AssignmentDate
+            });
+
+            _logger.LogInformation($"Bed assigned successfully: AssignmentID={assignmentId}");
+
+            return Ok(ApiResponse<int>.SuccessResponse(assignmentId, "Bed assigned successfully"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error assigning bed");
+            return StatusCode(500, ApiResponse<int>.ErrorResponse("An error occurred while assigning the bed"));
         }
     }
 

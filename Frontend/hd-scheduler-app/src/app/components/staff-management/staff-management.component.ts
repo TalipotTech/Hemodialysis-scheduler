@@ -15,6 +15,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { Location } from '@angular/common';
 import { StaffManagementService, Staff, CreateStaffRequest, UpdateStaffRequest } from '../../services/staff-management.service';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../shared/dialogs/confirm-dialog.component';
 
 @Component({
   selector: 'app-staff-management',
@@ -207,7 +208,20 @@ export class StaffManagementComponent implements OnInit {
   }
 
   deleteStaff(staff: Staff): void {
-    if (confirm(`Are you sure you want to delete ${staff.name}?`)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Delete Staff Member',
+        message: `Are you sure you want to delete ${staff.name}?`,
+        confirmText: 'Delete',
+        icon: 'delete',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
       this.staffService.deleteStaff(staff.staffID).subscribe({
         next: (response) => {
           if (response.success) {
@@ -220,7 +234,7 @@ export class StaffManagementComponent implements OnInit {
           console.error('Error deleting staff:', error);
         }
       });
-    }
+    });
   }
 
   goBack(): void {

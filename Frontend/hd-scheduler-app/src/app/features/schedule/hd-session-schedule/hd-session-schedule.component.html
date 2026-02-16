@@ -2,13 +2,13 @@
   <mat-card>
     <mat-card-content>
       @if (loading && !patient) {
-        <div class="loading-container">
+        <div class="loading-container" role="status" aria-live="polite" aria-label="Loading patient data">
           <mat-spinner></mat-spinner>
         </div>
       }
 
       @if (errorMessage) {
-        <div class="error-message">
+        <div class="error-message" role="alert" aria-live="assertive">
           <mat-icon>error</mat-icon>
           {{ errorMessage }}
         </div>
@@ -16,7 +16,7 @@
 
       <!-- Authentication Warning Banner -->
       @if (!isAuthenticated) {
-        <div class="auth-warning-banner">
+        <div class="auth-warning-banner" role="alert">
           <mat-icon class="warning-icon">lock</mat-icon>
           <div class="warning-content">
             <h3>🔐 Authentication Required</h3>
@@ -32,7 +32,7 @@
 
       <!-- Prominent Auto-Save Status Banner -->
       @if (saveStatus !== 'idle' && isAuthenticated) {
-        <div class="auto-save-banner" [class.saving]="saveStatus === 'saving'" [class.saved]="saveStatus === 'saved'">
+        <div class="auto-save-banner" [class.saving]="saveStatus === 'saving'" [class.saved]="saveStatus === 'saved'" role="status" aria-live="polite">
           <div class="banner-content">
             @if (saveStatus === 'saving') {
               <mat-spinner diameter="20"></mat-spinner>
@@ -54,21 +54,21 @@
 
       @if (patient) {
         <!-- Combined Patient Info Card with Auto-filled Fields -->
-        <div class="patient-info-card-combined">
+        <div class="patient-info-card-combined" role="region" aria-label="Patient information">
           <!-- Single Navigation Header -->
           <div class="card-navigation">
             <div class="nav-left">
-              <button mat-icon-button (click)="goHome()" class="home-button" matTooltip="Home">
+              <button mat-icon-button (click)="goHome()" class="home-button" matTooltip="Home" aria-label="Go to home page">
                 <mat-icon>home</mat-icon>
               </button>
-              <button mat-icon-button (click)="goBack()" class="back-button" matTooltip="Back">
+              <button mat-icon-button (click)="goBack()" class="back-button" matTooltip="Back" aria-label="Go back">
                 <mat-icon>arrow_back</mat-icon>
               </button>
               <h1 class="card-title">HD Session Schedule</h1>
             </div>
             
             <!-- Auto-save indicator -->
-            <div class="auto-save-indicator" [class.saving]="saveStatus === 'saving'" [class.saved]="saveStatus === 'saved'" [class.visible]="saveStatus !== 'idle'">
+            <div class="auto-save-indicator" [class.saving]="saveStatus === 'saving'" [class.saved]="saveStatus === 'saved'" [class.visible]="saveStatus !== 'idle'" role="status" aria-live="polite">
               @if (saveStatus === 'saving') {
                 <mat-spinner diameter="16"></mat-spinner>
                 <span>Saving...</span>
@@ -303,7 +303,8 @@
                     <th mat-header-cell *matHeaderCellDef>Actions</th>
                     <td mat-cell *matCellDef="let session">
                       <button mat-icon-button color="primary" matTooltip="View Full Details" 
-                              (click)="viewSessionDetails(session.scheduleID)">
+                              (click)="viewSessionDetails(session.scheduleID)"
+                              aria-label="View full session details">
                         <mat-icon>visibility</mat-icon>
                       </button>
                     </td>
@@ -356,14 +357,30 @@
                   <!-- Bed Assignment Mode Toggle -->
                   <div class="bed-mode-selection">
                     <h4><mat-icon>bed</mat-icon> Bed Assignment</h4>
-                    <mat-radio-group [(ngModel)]="bedAssignmentMode" [ngModelOptions]="{standalone: true}" (change)="onBedModeChange()" class="bed-mode-radio">
-                      <mat-radio-button value="auto" color="primary">
-                        <mat-icon>auto_mode</mat-icon> Auto-assign next available bed
-                      </mat-radio-button>
-                      <mat-radio-button value="manual" color="primary">
-                        <mat-icon>touch_app</mat-icon> Let me choose manually
-                      </mat-radio-button>
-                    </mat-radio-group>
+                    @if (!isEditMode) {
+                      <mat-radio-group [(ngModel)]="bedAssignmentMode" [ngModelOptions]="{standalone: true}" (change)="onBedModeChange()" class="bed-mode-radio">
+                        <mat-radio-button value="auto" color="primary">
+                          <mat-icon>auto_mode</mat-icon> Auto-assign next available bed
+                        </mat-radio-button>
+                        <mat-radio-button value="manual" color="primary">
+                          <mat-icon>touch_app</mat-icon> Let me choose manually
+                        </mat-radio-button>
+                      </mat-radio-group>
+                    } @else {
+                      <!-- In edit mode, show current bed and allow change -->
+                      @if (selectedBed) {
+                        <div class="current-bed-info" style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #e3f2fd; border-radius: 8px; margin-bottom: 12px;">
+                          <mat-icon style="color: #1976d2;">hotel</mat-icon>
+                          <span style="font-weight: 600; color: #1976d2;">Currently assigned to Bed {{ selectedBed }}</span>
+                          <span style="font-size: 12px; color: #666;">(Click a different bed below to change)</span>
+                        </div>
+                      } @else {
+                        <div class="no-bed-warning" style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #fff3e0; border-radius: 8px; border-left: 4px solid #ff9800; margin-bottom: 12px;">
+                          <mat-icon style="color: #ff9800;">warning</mat-icon>
+                          <span style="font-weight: 600; color: #e65100;">No bed assigned yet! Click a bed below to assign.</span>
+                        </div>
+                      }
+                    }
                   </div>
 
                   <!-- Auto-assigned Bed Display -->
@@ -380,21 +397,40 @@
                     </div>
                   }
 
-                  <!-- Manual Bed Selection Grid -->
-                  @if (bedAssignmentMode === 'manual') {
+                  <!-- Manual Bed Selection Grid (shown in manual mode OR edit mode) -->
+                  @if (bedAssignmentMode === 'manual' || isEditMode) {
                     <div class="bed-selection-section">
-                      <h4>Available Beds - Click to Select</h4>
+                      <h4>Ward Bed Map - Click Available Beds to Select</h4>
+                      <div class="bed-legend" style="display: flex; gap: 16px; margin-bottom: 12px; font-size: 12px;">
+                        <span style="display: flex; align-items: center; gap: 4px;">
+                          <span style="width: 14px; height: 14px; border-radius: 3px; background: #e8f5e9; border: 2px solid #4caf50; display: inline-block;"></span> Available
+                        </span>
+                        <span style="display: flex; align-items: center; gap: 4px;">
+                          <span style="width: 14px; height: 14px; border-radius: 3px; background: #1976d2; display: inline-block;"></span> Selected
+                        </span>
+                        <span style="display: flex; align-items: center; gap: 4px;">
+                          <span style="width: 14px; height: 14px; border-radius: 3px; background: #ef9a9a; border: 2px solid #e53935; display: inline-block;"></span> Occupied
+                        </span>
+                      </div>
                       <div class="beds-grid">
-                        @for (bed of beds; track bed.number) {
+                        @for (bed of allBeds; track bed.number) {
                           <div class="bed-item" 
                                [class.occupied]="bed.isOccupied"
-                               [class.selected]="selectedBed === bed.number"
+                               [class.selected]="!bed.isOccupied && selectedBed === bed.number"
+                               [class.available-bed]="!bed.isOccupied"
                                (click)="selectBed(bed.number, bed.isOccupied)"
-                               [matTooltip]="bed.isOccupied ? 'Occupied by ' + bed.patientName : 'Available'">
-                            <mat-icon>{{ bed.isOccupied ? 'hotel' : 'bed' }}</mat-icon>
-                            <span>Bed {{ bed.number }}</span>
+                               [matTooltip]="bed.isOccupied ? 'Occupied by ' + bed.patientName : 'Available - Click to select'"
+                               [style.cursor]="bed.isOccupied ? 'not-allowed' : 'pointer'">
+                            <mat-icon>{{ bed.isOccupied ? 'person' : 'bed' }}</mat-icon>
+                            <span class="bed-label">Bed {{ bed.number }}</span>
+                            @if (bed.isOccupied && bed.patientName) {
+                              <span class="bed-patient-name">{{ bed.patientName }}</span>
+                            }
                           </div>
                         }
+                      </div>
+                      <div style="margin-top: 8px; font-size: 12px; color: #666;">
+                        {{ beds.length }} of {{ allBeds.length }} beds available
                       </div>
                     </div>
                   }
@@ -421,7 +457,7 @@
                     <mat-card-header>
                       <mat-icon class="ai-icon">psychology</mat-icon>
                       <mat-card-title>AI Form Predictions</mat-card-title>
-                      <button mat-icon-button (click)="dismissAutocomplete()" class="close-btn">
+                      <button mat-icon-button (click)="dismissAutocomplete()" class="close-btn" aria-label="Dismiss AI predictions">
                         <mat-icon>close</mat-icon>
                       </button>
                     </mat-card-header>
@@ -451,7 +487,7 @@
                             <div class="pred-value">
                               <mat-icon>arrow_forward</mat-icon>
                               <span class="value">{{ prediction.predictedValue }}</span>
-                              <button mat-icon-button (click)="applyPrediction(prediction)" class="apply-btn" matTooltip="Apply this prediction">
+                              <button mat-icon-button (click)="applyPrediction(prediction)" class="apply-btn" matTooltip="Apply this prediction" aria-label="Apply this prediction">
                                 <mat-icon>check_circle</mat-icon>
                               </button>
                             </div>
@@ -623,7 +659,7 @@
 
               <!-- Monitoring Records List -->
               @if (monitoringRecords && monitoringRecords.length > 0) {
-                <div class="monitoring-records-list">
+                <div class="monitoring-records-list" role="region" aria-label="Recorded monitoring entries">
                   <h4>
                     <mat-icon>list</mat-icon>
                     Recorded Monitoring Entries ({{ monitoringRecords.length }})

@@ -54,5 +54,6 @@ Thumbs.db
 
 # IDE
 .idea/
+.cursor/
 *.iml
 *.iws

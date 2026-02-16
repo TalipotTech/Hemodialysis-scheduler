@@ -43,8 +43,12 @@ export class PatientHistoryComponent implements OnInit {
   // Patient History Data
   patientInfo: any = null;
   sessions: any[] = [];
+  completedSessions: any[] = [];
+  missedSessions: any[] = [];
+  cancelledSessions: any[] = [];
   timeline: any[] = []; // Combined sessions + activities
   statistics: any = null;
+  sessionStats: any = null; // Breakdown: completed, missed, cancelled, attendance rate
   vitalTrends: any = null;
   medications: any[] = [];
 
@@ -114,13 +118,54 @@ export class PatientHistoryComponent implements OnInit {
             
             // Filter to only show past sessions (actual history)
             const today = new Date();
-            today.setHours(0, 0, 0, 0); // Reset to start of day for accurate comparison
+            today.setHours(0, 0, 0, 0);
             
             this.sessions = rawSessions.filter((session: any) => {
               const sessionDate = new Date(session.sessionDate || session.SessionDate);
               sessionDate.setHours(0, 0, 0, 0);
-              return sessionDate <= today; // Only include sessions on or before today
+              return sessionDate <= today;
             });
+            
+            // Group sessions by status
+            this.completedSessions = this.sessions.filter((s: any) => {
+              const status = (s.sessionStatus || s.SessionStatus || '').toLowerCase();
+              return status === 'completed' || status === 'discharged';
+            });
+            this.missedSessions = this.sessions.filter((s: any) => {
+              const status = (s.sessionStatus || s.SessionStatus || '').toLowerCase();
+              return status === 'missed' || s.isMissed || s.IsMissed;
+            });
+            this.cancelledSessions = this.sessions.filter((s: any) => {
+              const status = (s.sessionStatus || s.SessionStatus || '').toLowerCase();
+              return status === 'cancelled';
+            });
+            
+            // Set session stats breakdown (from backend)
+            const sStats = data.sessionStats || data.SessionStats;
+            if (sStats) {
+              this.sessionStats = {
+                completedCount: sStats.completedCount || sStats.CompletedCount || 0,
+                missedCount: sStats.missedCount || sStats.MissedCount || 0,
+                cancelledCount: sStats.cancelledCount || sStats.CancelledCount || 0,
+                totalCount: sStats.totalCount || sStats.TotalCount || 0,
+                attendanceRate: sStats.attendanceRate || sStats.AttendanceRate || 0,
+                firstSessionDate: sStats.firstSessionDate || sStats.FirstSessionDate,
+                lastSessionDate: sStats.lastSessionDate || sStats.LastSessionDate
+              };
+            } else {
+              // Fallback: compute from sessions
+              this.sessionStats = {
+                completedCount: this.completedSessions.length,
+                missedCount: this.missedSessions.length,
+                cancelledCount: this.cancelledSessions.length,
+                totalCount: this.sessions.length,
+                attendanceRate: this.sessions.length > 0 
+                  ? Math.round((this.completedSessions.length / this.sessions.length) * 100) 
+                  : 0,
+                firstSessionDate: null,
+                lastSessionDate: null
+              };
+            }
             
             // Set statistics - handle both cases
             const stats = data.statistics || data.Statistics;
@@ -203,7 +248,8 @@ export class PatientHistoryComponent implements OnInit {
         next: (response) => {
           console.log('📋 Patient Timeline API Response:', response);
           if (response.success && response.data) {
-            this.timeline = response.data.map((event: any) => ({
+            this.timeline = response.data.map((event: any, index: number) => ({
+              id: event.id || event.Id || event.activityID || event.ActivityID || event.scheduleID || event.ScheduleID || `${event.date}_${index}`,
               date: event.date || event.Date,
               eventType: event.eventType || event.EventType,
               status: event.status || event.Status,
@@ -217,7 +263,8 @@ export class PatientHistoryComponent implements OnInit {
           } else {
             console.warn('⚠️ No timeline data, using sessions only');
             // Fallback to sessions if timeline API fails
-            this.timeline = this.sessions.map(session => ({
+            this.timeline = this.sessions.map((session, index) => ({
+              id: session.scheduleID || session.ScheduleID || `session_${index}`,
               date: session.sessionDate,
               eventType: 'SESSION_COMPLETED',
               status: 'Completed',
@@ -232,7 +279,8 @@ export class PatientHistoryComponent implements OnInit {
         error: (error) => {
           console.warn('⚠️ Timeline API error, using sessions only:', error);
           // Fallback to sessions
-          this.timeline = this.sessions.map(session => ({
+          this.timeline = this.sessions.map((session, index) => ({
+            id: session.scheduleID || session.ScheduleID || `session_${index}`,
             date: session.sessionDate,
             eventType: 'SESSION_COMPLETED',
             status: 'Completed',
@@ -288,6 +336,30 @@ export class PatientHistoryComponent implements OnInit {
     return isDischarged ? 'status-discharged' : 'status-active';
   }
 
+  getSessionStatusClass(session: any): string {
+    const status = (session.sessionStatus || session.SessionStatus || '').toLowerCase();
+    if (status === 'missed' || session.isMissed || session.IsMissed) return 'status-missed';
+    if (status === 'cancelled') return 'status-cancelled';
+    if (status === 'completed' || status === 'discharged') return 'status-completed';
+    return 'status-active';
+  }
+
+  getSessionStatusLabel(session: any): string {
+    const status = (session.sessionStatus || session.SessionStatus || '').toLowerCase();
+    if (status === 'missed' || session.isMissed || session.IsMissed) return 'Missed';
+    if (status === 'cancelled') return 'Cancelled';
+    if (status === 'completed' || status === 'discharged') return 'Completed';
+    return 'Active';
+  }
+
+  getSessionStatusIcon(session: any): string {
+    const status = (session.sessionStatus || session.SessionStatus || '').toLowerCase();
+    if (status === 'missed' || session.isMissed || session.IsMissed) return 'cancel';
+    if (status === 'cancelled') return 'block';
+    if (status === 'completed' || status === 'discharged') return 'check_circle';
+    return 'pending';
+  }
+
   getUsagePercentage(current: number, max: number): number {
     if (!max || max === 0) return 0;
     return (current / max) * 100;
@@ -325,5 +397,10 @@ export class PatientHistoryComponent implements OnInit {
       case 'DISCHARGED': return 'Discharged';
       default: return eventType;
     }
+  }
+
+  // TrackBy function for timeline to ensure unique tracking
+  trackByTimelineEvent(index: number, event: any): any {
+    return event.id || `${event.date}_${event.eventType}_${index}`;
   }
 }

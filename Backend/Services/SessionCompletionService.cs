@@ -6,15 +6,18 @@ namespace HDScheduler.API.Services;
 
 /// <summary>
 /// Background service that automatically marks sessions as "Ready-For-Discharge" 
-/// when the prescribed treatment duration has elapsed, and auto-discharges patients
-/// after 5 hours from treatment start time
+/// when the prescribed treatment duration has elapsed.
+/// 
+/// IMPORTANT: This service does NOT auto-discharge patients.
+/// Discharge must be done manually by a nurse/doctor after verifying post-dialysis vitals.
+/// It only logs warnings for sessions that have been in Ready-For-Discharge for too long.
 /// </summary>
 public class SessionCompletionService : BackgroundService
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<SessionCompletionService> _logger;
     private readonly TimeSpan _checkInterval = TimeSpan.FromMinutes(5); // Check every 5 minutes
-    private const int AUTO_DISCHARGE_HOURS = 5; // Auto-discharge after 5 hours
+    private const int OVERDUE_DISCHARGE_HOURS = 5; // Warn if still not discharged after 5 hours
 
     public SessionCompletionService(
         IServiceProvider serviceProvider,
@@ -26,14 +29,14 @@ public class SessionCompletionService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Session Completion Service started (Auto-discharge after {Hours} hours)", AUTO_DISCHARGE_HOURS);
+        _logger.LogInformation("Session Completion Service started (manual discharge required - warnings after {Hours} hours)", OVERDUE_DISCHARGE_HOURS);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await CheckAndUpdateCompletedSessionsAsync();
-                await AutoDischargeExpiredSessionsAsync();
+                await WarnOverdueDischargesAsync();
             }
             catch (Exception ex)
             {
@@ -67,8 +70,17 @@ public class SessionCompletionService : BackgroundService
 
         foreach (var session in completedSessions)
         {
+            // Safely parse TreatmentStartTime - skip if invalid
+            if (!DateTime.TryParse(session.TreatmentStartTime, out var treatmentStart))
+            {
+                _logger.LogWarning(
+                    "Session {ScheduleID} has invalid TreatmentStartTime: '{StartTime}' - skipping",
+                    session.ScheduleID, session.TreatmentStartTime);
+                continue;
+            }
+
             // Calculate completion time
-            var completionTime = DateTime.Parse(session.TreatmentStartTime)
+            var completionTime = treatmentStart
                 .AddHours((double)session.PrescribedDuration);
 
             // Update session status to Ready-For-Discharge
@@ -100,123 +112,53 @@ public class SessionCompletionService : BackgroundService
         }
     }
 
-    private async Task AutoDischargeExpiredSessionsAsync()
+    /// <summary>
+    /// Logs warnings for sessions that have been active or Ready-For-Discharge for too long
+    /// without being manually discharged by staff. Does NOT auto-discharge.
+    /// This helps staff identify patients who may have been forgotten.
+    /// </summary>
+    private async Task WarnOverdueDischargesAsync()
     {
         using var scope = _serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DapperContext>();
 
         using var connection = context.CreateConnection();
 
-        // Find active sessions where 5 hours have passed since treatment start
+        // Find sessions where treatment has been going on for too long without discharge
         var query = @"
             SELECT ScheduleID, PatientID, TreatmentStartTime, SessionDate, SlotID, BedNumber
             FROM HDSchedule
             WHERE TreatmentStartTime IS NOT NULL
               AND IsDischarged = 0
               AND IsMovedToHistory = 0
-              AND GETUTCDATE() >= DATEADD(HOUR, @AutoDischargeHours, TreatmentStartTime)";
+              AND SessionStatus IN ('Active', 'In Progress', 'Ready-For-Discharge')
+              AND GETUTCDATE() >= DATEADD(HOUR, @OverdueHours, TreatmentStartTime)";
 
-        var expiredSessions = (await connection.QueryAsync<AutoDischargeSessionDto>(query, new
+        var overdueSessions = (await connection.QueryAsync<AutoDischargeSessionDto>(query, new
         {
-            AutoDischargeHours = AUTO_DISCHARGE_HOURS
+            OverdueHours = OVERDUE_DISCHARGE_HOURS
         })).ToList();
 
-        foreach (var session in expiredSessions)
+        foreach (var session in overdueSessions)
         {
-            try
-            {
-                // Calculate discharge time (5 hours after start)
-                var dischargeTime = DateTime.Parse(session.TreatmentStartTime)
-                    .AddHours(AUTO_DISCHARGE_HOURS);
-
-                // Update HDSchedule: Mark as discharged and moved to history
-                var updateScheduleQuery = @"
-                    UPDATE HDSchedule
-                    SET IsMovedToHistory = 1,
-                        IsDischarged = 1,
-                        SessionStatus = 'Discharged',
-                        DischargeTime = @DischargeTime,
-                        UpdatedAt = GETUTCDATE()
-                    WHERE ScheduleID = @ScheduleID";
-
-                await connection.ExecuteAsync(updateScheduleQuery, new
-                {
-                    ScheduleID = session.ScheduleID,
-                    DischargeTime = dischargeTime.ToString("yyyy-MM-dd HH:mm:ss")
-                });
-
-                // AUTO-INCREMENT: Update equipment counters and total dialysis count
-                // Also check if equipment needs reset (reached max usage) and increment purchase counter
-                var updateEquipmentQuery = @"
-                    UPDATE Patients
-                    SET DialyserCount = CASE 
-                        WHEN DialyserCount >= 7 THEN 1  -- Reset to 1 when max reached
-                        ELSE DialyserCount + 1 
-                    END,
-                    BloodTubingCount = CASE 
-                        WHEN BloodTubingCount >= 12 THEN 1  -- Reset to 1 when max reached
-                        ELSE BloodTubingCount + 1 
-                    END,
-                    DialysersPurchased = CASE 
-                        WHEN DialyserCount >= 7 THEN DialysersPurchased + 1  -- Increment when purchasing new
-                        ELSE DialysersPurchased 
-                    END,
-                    BloodTubingPurchased = CASE 
-                        WHEN BloodTubingCount >= 12 THEN BloodTubingPurchased + 1  -- Increment when purchasing new
-                        ELSE BloodTubingPurchased 
-                    END,
-                    TotalDialysisCompleted = TotalDialysisCompleted + 1,
-                    UpdatedAt = GETUTCDATE()
-                    WHERE PatientID = @PatientID";
-
-                await connection.ExecuteAsync(updateEquipmentQuery, new
-                {
-                    PatientID = session.PatientID
-                });
-
-                // Release bed in BedAssignments
-                var releaseBedQuery = @"
-                    UPDATE BedAssignments
-                    SET IsActive = 0,
-                        DischargedAt = GETUTCDATE()
-                    WHERE PatientID = @PatientID
-                      AND SlotID = @SlotID
-                      AND BedNumber = @BedNumber
-                      AND CAST(AssignmentDate AS DATE) = CAST(@SessionDate AS DATE)
-                      AND IsActive = 1";
-
-                await connection.ExecuteAsync(releaseBedQuery, new
-                {
-                    PatientID = session.PatientID,
-                    SlotID = session.SlotID,
-                    BedNumber = session.BedNumber,
-                    SessionDate = session.SessionDate
-                });
-
-                _logger.LogInformation(
-                    "Auto-discharged Patient {PatientID} from Schedule {ScheduleID} after {Hours} hours. " +
-                    "Session started: {StartTime}, Auto-discharged: {DischargeTime}",
-                    session.PatientID,
-                    session.ScheduleID,
-                    AUTO_DISCHARGE_HOURS,
-                    session.TreatmentStartTime,
-                    dischargeTime);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex,
-                    "Failed to auto-discharge Schedule {ScheduleID} for Patient {PatientID}",
-                    session.ScheduleID,
-                    session.PatientID);
-            }
+            _logger.LogWarning(
+                "⚠️ OVERDUE DISCHARGE: Patient {PatientID} (Schedule {ScheduleID}, Bed {BedNumber}, Slot {SlotID}) " +
+                "has been active for over {Hours} hours since {StartTime}. " +
+                "A nurse or doctor must manually discharge this patient after checking post-dialysis vitals.",
+                session.PatientID,
+                session.ScheduleID,
+                session.BedNumber,
+                session.SlotID,
+                OVERDUE_DISCHARGE_HOURS,
+                session.TreatmentStartTime);
         }
 
-        if (expiredSessions.Count > 0)
+        if (overdueSessions.Count > 0)
         {
-            _logger.LogInformation(
-                "Auto-discharged {Count} patient(s) after {Hours} hours",
-                expiredSessions.Count,
-                AUTO_DISCHARGE_HOURS);
+            _logger.LogWarning(
+                "⚠️ {Count} patient(s) are overdue for discharge (>{Hours} hours). Manual discharge required by staff.",
+                overdueSessions.Count,
+                OVERDUE_DISCHARGE_HOURS);
         }
     }
 }

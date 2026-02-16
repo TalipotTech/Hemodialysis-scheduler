@@ -13,6 +13,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatDialogModule, MatDialog } from '@angular/material/dialog';
 import { FormsModule } from '@angular/forms';
 import { AIService } from '../../../services/ai.service';
+import { InputDialogComponent, InputDialogData, InputDialogResult } from '../../../shared/dialogs/input-dialog.component';
 
 @Component({
   selector: 'app-feature-suggestions',
@@ -123,19 +124,35 @@ export class FeatureSuggestionsComponent implements OnInit {
   }
 
   markAsImplemented(suggestion: any): void {
-    const notes = prompt('Enter implementation notes (optional):');
-    if (notes === null) return; // User cancelled
+    const dialogRef = this.dialog.open(InputDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Mark as Implemented',
+        message: 'Enter implementation notes (optional):',
+        inputLabel: 'Implementation Notes',
+        inputType: 'textarea',
+        placeholder: 'Describe how this was implemented...',
+        confirmText: 'Mark Implemented',
+        icon: 'check_circle',
+        color: 'primary',
+        required: false
+      } as InputDialogData
+    });
 
-    this.aiService.updateFeatureSuggestionStatus(suggestion.id, 'Implemented', notes || '').subscribe({
-      next: () => {
-        this.snackBar.open('✅ Marked as implemented', 'Close', { duration: 2000 });
-        this.loadSuggestions();
-        this.loadStats();
-      },
-      error: (error) => {
-        console.error('Error updating status:', error);
-        this.snackBar.open('⚠️ Could not update status', 'Close', { duration: 3000 });
-      }
+    dialogRef.afterClosed().subscribe((result: InputDialogResult) => {
+      if (!result?.confirmed) return;
+
+      this.aiService.updateFeatureSuggestionStatus(suggestion.id, 'Implemented', result.value || '').subscribe({
+        next: () => {
+          this.snackBar.open('Marked as implemented', 'Close', { duration: 2000 });
+          this.loadSuggestions();
+          this.loadStats();
+        },
+        error: (error) => {
+          console.error('Error updating status:', error);
+          this.snackBar.open('Could not update status', 'Close', { duration: 3000 });
+        }
+      });
     });
   }
 

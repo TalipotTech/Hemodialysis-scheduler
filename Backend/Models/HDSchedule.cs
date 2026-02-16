@@ -83,6 +83,9 @@ public class HDSchedule
     public DateTime? TreatmentCompletionTime { get; set; } // When treatment duration elapsed
     public DateTime? DischargeTime { get; set; } // When patient was actually discharged
     
+    // General Notes
+    public string? Notes { get; set; }
+    
     // Missed Appointment Tracking
     public bool IsMissed { get; set; } = false;
     public string? MissedReason { get; set; } // Sick, Emergency, Transportation, Unknown, Other
@@ -129,6 +132,9 @@ public class CreatePatientRequest
     public int? DialyserCount { get; set; } // Current dialyser usage count
     public int? BloodTubingCount { get; set; } // Current blood tubing usage count
     public int? TotalDialysisCompleted { get; set; } // Total number of dialysis sessions completed
+    
+    // Bed assignment from patient form (used for first session)
+    public int? SelectedBedNumber { get; set; }
 }
 
 public class CreateHDScheduleRequest

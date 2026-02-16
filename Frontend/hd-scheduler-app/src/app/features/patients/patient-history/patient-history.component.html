@@ -156,20 +156,44 @@
           </div>
         </div>
 
-        <!-- Statistics Summary -->
-        @if (statistics) {
+        <!-- Session Statistics Summary -->
+        @if (sessionStats) {
           <div class="statistics-card">
             <h3>Session Summary</h3>
-            <div class="stats-grid">
-              <div class="stat-item">
-                <div class="stat-value">{{ statistics.totalSessions }}</div>
-                <div class="stat-label">Total Sessions</div>
+            <div class="stats-grid four-col">
+              <div class="stat-item stat-completed">
+                <mat-icon>check_circle</mat-icon>
+                <div class="stat-value">{{ sessionStats.completedCount }}</div>
+                <div class="stat-label">Completed</div>
               </div>
-              <div class="stat-item">
-                <div class="stat-value">{{ statistics.firstSessionDate | date:'MMM d, y' }}</div>
-                <div class="stat-label">First Session</div>
+              <div class="stat-item stat-missed">
+                <mat-icon>cancel</mat-icon>
+                <div class="stat-value">{{ sessionStats.missedCount }}</div>
+                <div class="stat-label">Missed</div>
+              </div>
+              <div class="stat-item stat-cancelled">
+                <mat-icon>block</mat-icon>
+                <div class="stat-value">{{ sessionStats.cancelledCount }}</div>
+                <div class="stat-label">Cancelled</div>
+              </div>
+              <div class="stat-item stat-attendance">
+                <mat-icon>bar_chart</mat-icon>
+                <div class="stat-value">{{ sessionStats.attendanceRate }}%</div>
+                <div class="stat-label">Attendance Rate</div>
               </div>
             </div>
+            @if (sessionStats.firstSessionDate) {
+              <div class="stats-grid two-col" style="margin-top: 12px;">
+                <div class="stat-item">
+                  <div class="stat-value" style="font-size: 1rem;">{{ sessionStats.firstSessionDate | date:'MMM d, y' }}</div>
+                  <div class="stat-label">First Session</div>
+                </div>
+                <div class="stat-item">
+                  <div class="stat-value" style="font-size: 1rem;">{{ sessionStats.lastSessionDate | date:'MMM d, y' }}</div>
+                  <div class="stat-label">Last Session</div>
+                </div>
+              </div>
+            }
           </div>
         }
 
@@ -191,7 +215,7 @@
                     </p>
                   </div>
 
-                  @for (event of timeline; track event.date) {
+                  @for (event of timeline; track trackByTimelineEvent($index, event)) {
                     <div class="timeline-event" [class]="'event-' + getEventColor(event.eventType)">
                       <div class="timeline-marker">
                         <mat-icon [class]="'icon-' + getEventColor(event.eventType)">
@@ -301,33 +325,29 @@
                 </div>
               }
 
-              <!-- Legacy Sessions View (Keep for detailed session data) -->
+              <!-- Detailed Session Records -->
               @if (sessions && sessions.length > 0) {
                 <div class="sessions-timeline">
                   <h3 style="margin-top: 40px; color: #666;">
                     <mat-icon>event_note</mat-icon>
                     Detailed Session Records
+                    <span style="font-size: 0.8rem; font-weight: normal; margin-left: 8px; color: #999;">
+                      ({{ sessions.length }} records)
+                    </span>
                   </h3>
                   @for (session of sessions; track (session.scheduleID || session.ScheduleID)) {
-                    <mat-expansion-panel class="session-panel">
+                    <mat-expansion-panel class="session-panel" [class]="getSessionStatusClass(session)">
                       <mat-expansion-panel-header>
                         <mat-panel-title>
-                          <mat-icon>event</mat-icon>
+                          <mat-icon>{{ getSessionStatusIcon(session) }}</mat-icon>
                           <span>{{ session.sessionDate | date:'EEEE, MMMM d, y' }}</span>
-                          @if (session.isMissed) {
-                            <span class="missed-appointment-indicator">
-                              <mat-icon>event_busy</mat-icon>
-                              MISSED
-                            </span>
-                          } @else {
-                            <mat-chip [class]="getStatusClass(session.isDischarged)">
-                              {{ session.isDischarged ? 'Completed' : 'Active' }}
-                            </mat-chip>
-                          }
+                          <mat-chip [class]="getSessionStatusClass(session)">
+                            {{ getSessionStatusLabel(session) }}
+                          </mat-chip>
                         </mat-panel-title>
                         <mat-panel-description>
-                          @if (session.isMissed) {
-                            <span>Reason: {{ session.missedReason || 'Not specified' }}</span>
+                          @if (session.isMissed || session.IsMissed || (session.sessionStatus || session.SessionStatus)?.toLowerCase() === 'missed') {
+                            <span>Reason: {{ session.missedReason || session.MissedReason || 'No-Show' }}</span>
                           } @else {
                             {{ session.slotName }} - Bed {{ session.bedNumber }}
                           }
@@ -335,7 +355,7 @@
                       </mat-expansion-panel-header>
 
                       <div class="session-details">
-                        @if (session.isMissed) {
+                        @if (session.isMissed || session.IsMissed || (session.sessionStatus || session.SessionStatus)?.toLowerCase() === 'missed') {
                           <!-- Missed Appointment Details -->
                           <div class="missed-details-section">
                             <h4><mat-icon>warning</mat-icon> Missed Appointment Information</h4>

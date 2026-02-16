@@ -7,7 +7,10 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { AuthService } from '../../../core/services/auth.service';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
 import { PatientService } from '../../../core/services/patient.service';
 import { ScheduleService } from '../../../core/services/schedule.service';
 
@@ -21,7 +24,9 @@ import { ScheduleService } from '../../../core/services/schedule.service';
     MatIconModule,
     MatProgressSpinnerModule,
     MatChipsModule,
-    MatTooltipModule
+    MatTooltipModule,
+    MatDialogModule,
+    MatSnackBarModule
   ],
   templateUrl: './doctor-dashboard.html',
   styleUrl: './doctor-dashboard.scss',
@@ -44,7 +49,9 @@ export class DoctorDashboard implements OnInit {
     private authService: AuthService,
     private router: Router,
     private patientService: PatientService,
-    private scheduleService: ScheduleService
+    private scheduleService: ScheduleService,
+    private dialog: MatDialog,
+    private snackBar: MatSnackBar
   ) {}
 
   ngOnInit(): void {
@@ -122,22 +129,35 @@ export class DoctorDashboard implements OnInit {
   }
 
   dischargePatient(scheduleId: number, patientName: string): void {
-    if (confirm(`Are you sure you want to discharge ${patientName}? This will mark the session as complete.`)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Discharge Patient',
+        message: `Are you sure you want to discharge ${patientName}? This will mark the session as complete.`,
+        confirmText: 'Discharge',
+        icon: 'logout',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
       this.scheduleService.dischargePatient(scheduleId).subscribe({
         next: (response) => {
           if (response.success) {
-            alert('Patient discharged successfully');
+            this.snackBar.open('Patient discharged successfully', 'Close', { duration: 3000 });
             this.loadDashboardData();
           } else {
-            alert('Failed to discharge patient: ' + response.message);
+            this.snackBar.open('Failed to discharge patient: ' + response.message, 'Close', { duration: 5000 });
           }
         },
         error: (error) => {
           console.error('Error discharging patient:', error);
-          alert('Error discharging patient. Please try again.');
+          this.snackBar.open('Error discharging patient. Please try again.', 'Close', { duration: 5000 });
         }
       });
-    }
+    });
   }
 
   logout(): void {

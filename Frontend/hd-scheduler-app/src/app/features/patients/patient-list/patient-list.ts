@@ -12,6 +12,8 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { PatientInfoDialogComponent } from '../patient-info-dialog/patient-info-dialog.component';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
+import { InputDialogComponent, InputDialogData, InputDialogResult } from '../../../shared/dialogs/input-dialog.component';
 // Syncfusion imports
 import { GridModule, PageService, SortService, FilterService, ToolbarService, ExcelExportService, PdfExportService } from '@syncfusion/ej2-angular-grids';
 import { ButtonModule, ChipListModule } from '@syncfusion/ej2-angular-buttons';
@@ -24,6 +26,7 @@ import { ScheduleService } from '../../../core/services/schedule.service';
 import { ReservationService } from '../../../core/services/reservation.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Patient } from '../../../core/models/patient.model';
+import { environment } from '../../../../environments/environment.development';
 
 @Component({
   selector: 'app-patient-list',
@@ -459,22 +462,30 @@ export class PatientList implements OnInit {
                 `Mark ${patient.name}'s dialysis session as complete?`;
     }
     
-    if (confirm(message)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Complete Session',
+        message: message,
+        confirmText: 'Complete',
+        icon: 'check_circle',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+      
       this.loading = true;
       
       if (patient.scheduleID) {
-        // Complete the session (changes SessionStatus to 'Completed', keeps patient active in system)
         this.scheduleService.forceDischargeSession(patient.scheduleID).subscribe({
           next: (response) => {
             if (response.success) {
               this.showToast(`${patient.name}'s session completed successfully!`, 'Success');
-              // Small delay to ensure database transaction completes
               setTimeout(() => {
-                // Reload active patients to show completed status
                 this.loadPatients();
-                // Reload completed sessions tab
                 this.loadCompletedSessions();
-                // Switch to Completed Sessions tab (tab index 2)
                 this.selectedTabIndex = 2;
                 this.loading = false;
               }, 500);
@@ -490,11 +501,10 @@ export class PatientList implements OnInit {
           }
         });
       } else {
-        // No active session - shouldn't happen in normal flow
         this.showToast('No active session found', 'Warning');
         this.loading = false;
       }
-    }
+    });
   }
 
   onFullDischargePatient(patient: Patient): void {
@@ -520,29 +530,59 @@ export class PatientList implements OnInit {
                 `Continue with full discharge?`;
     }
     
-    if (confirm(message)) {
+    const dialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '440px',
+      data: {
+        title: isLast ? 'Full Discharge - All Sessions Complete' : 'Early Discharge Warning',
+        message: message,
+        confirmText: 'Continue Discharge',
+        icon: isLast ? 'task_alt' : 'warning',
+        color: isLast ? 'primary' : 'warn'
+      } as ConfirmDialogData
+    });
+
+    dialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
+
       // Ask for discharge reason
-      const reason = prompt(`📝 Enter discharge reason:\n\n` +
-                           `Examples:\n` +
-                           `• Transferred to City Hospital\n` +
-                           `• Deceased\n` +
-                           `• Personal reasons\n` +
-                           `• Kidney transplant\n` +
-                           `• Moving to different city\n\n` +
-                           `Reason:`) || 'Discharged';
+      const reasonDialog = this.dialog.open(InputDialogComponent, {
+        width: '460px',
+        data: {
+          title: 'Discharge Reason',
+          message: 'Please enter the reason for discharge.',
+          inputLabel: 'Reason',
+          inputType: 'select',
+          options: [
+            { value: 'Transferred to another hospital', label: 'Transferred to another hospital' },
+            { value: 'Deceased', label: 'Deceased' },
+            { value: 'Personal reasons', label: 'Personal reasons' },
+            { value: 'Kidney transplant', label: 'Kidney transplant' },
+            { value: 'Moving to different city', label: 'Moving to different city' },
+            { value: 'Treatment completed', label: 'Treatment completed' },
+            { value: 'Other', label: 'Other' }
+          ],
+          confirmText: 'Discharge',
+          icon: 'description',
+          color: 'warn',
+          required: true
+        } as InputDialogData
+      });
+
+      reasonDialog.afterClosed().subscribe((result: InputDialogResult) => {
+        if (!result?.confirmed) return;
+        const reason = result.value || 'Discharged';
       
-      this.loading = true;
+        this.loading = true;
       
-      // First record the discharge activity in history
-      const activityData = {
-        patientID: patient.patientID,
-        scheduleID: patient.scheduleID || null,
-        reason: reason,
+        const activityData = {
+          patientID: patient.patientID,
+          scheduleID: patient.scheduleID || null,
+          reason: reason,
         details: `Patient discharged from dialysis program. Total sessions completed: ${patient.totalDialysisCompleted || 0}`,
-        recordedBy: 'System' // TODO: Get current user
+        recordedBy: this.authService.getUsername()
       };
 
-      this.http.post('http://localhost:5000/api/PatientActivity/discharged', activityData).subscribe({
+      this.http.post(`${environment.apiUrl}/api/PatientActivity/discharged`, activityData).subscribe({
         next: (activityResponse: any) => {
           console.log('✅ Discharge recorded in activity log', activityResponse);
           
@@ -605,7 +645,8 @@ export class PatientList implements OnInit {
           });
         }
       });
-    }
+      }); // end reasonDialog.afterClosed
+    }); // end confirmDialog.afterClosed
   }
 
   onMarkLate(patient: any): void {
@@ -614,7 +655,7 @@ export class PatientList implements OnInit {
     
     if (!patient) {
       console.error('❌ No patient data');
-      alert('Error: No patient data provided');
+      this.showToast('Error: No patient data provided', 'Error');
       return;
     }
     
@@ -623,14 +664,26 @@ export class PatientList implements OnInit {
     
     if (!patientId) {
       console.error('❌ No patient ID found');
-      alert(`Error: Patient ID not found!\n\nAvailable fields: ${Object.keys(patient).join(', ')}`);
+      this.showToast('Error: Patient ID not found', 'Error');
       return;
     }
     
     const message = `⏰ Mark Late\n\nPatient: ${patientName} (ID: ${patientId})\n\nMark this patient as running late for today's session?`;
     console.log('🕐 Showing confirmation:', message);
     
-    if (confirm(message)) {
+    const lateDialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Mark Patient Late',
+        message: message,
+        confirmText: 'Mark Late',
+        icon: 'schedule',
+        color: 'accent'
+      } as ConfirmDialogData
+    });
+
+    lateDialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
       console.log('✅ User confirmed - marking as late');
       
       // Update UI IMMEDIATELY - don't wait for backend
@@ -658,12 +711,12 @@ export class PatientList implements OnInit {
         activityDate: new Date().toISOString(),
         reason: 'Running late',
         details: `Patient ${patientName} marked as running late for today's session`,
-        recordedBy: 'System'
+        recordedBy: this.authService.getUsername()
       };
       
       console.log('🕐 Sending late notification:', activityData);
 
-      this.http.post('http://localhost:5000/api/PatientActivity/late', activityData).subscribe({
+      this.http.post(`${environment.apiUrl}/api/PatientActivity/late`, activityData).subscribe({
         next: (response: any) => {
           console.log('✅ Late notification response:', response);
           if (!response.success) {
@@ -680,9 +733,7 @@ export class PatientList implements OnInit {
           this.loading = false;
         }
       });
-    } else {
-      console.log('🚫 User cancelled');
-    }
+    }); // end lateDialogRef.afterClosed
   }
 
   onReschedule(patient: any): void {
@@ -691,7 +742,7 @@ export class PatientList implements OnInit {
     
     if (!patient) {
       console.error('❌ No patient data');
-      alert('Error: No patient data provided');
+      this.showToast('Error: No patient data provided', 'Error');
       return;
     }
     
@@ -702,7 +753,7 @@ export class PatientList implements OnInit {
     
     if (!patientId) {
       console.error('❌ No patient ID found');
-      alert(`Error: Patient ID not found!\n\nAvailable fields: ${Object.keys(patient).join(', ')}`);
+      this.showToast('Error: Patient ID not found', 'Error');
       return;
     }
     
@@ -711,34 +762,55 @@ export class PatientList implements OnInit {
       return;
     }
     
-    // Prompt for new date
-    const newDateStr = prompt(
-      `📅 Reschedule Session\n\n` +
-      `Patient: ${patientName}\n` +
-      `Current Date: ${currentDate}\n\n` +
-      `Enter new date (YYYY-MM-DD):\n` +
-      `Example: 2026-01-10`,
-      new Date().toISOString().split('T')[0] // Default to today
-    );
+    // Prompt for new date using Material Dialog
+    const today = new Date();
+    const defaultDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     
-    if (!newDateStr) {
-      console.log('🚫 User cancelled reschedule');
-      return;
-    }
-    
-    // Validate date format
-    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-    if (!dateRegex.test(newDateStr)) {
-      this.showToast('Invalid date format. Use YYYY-MM-DD', 'Error');
-      return;
-    }
-    
-    const reason = prompt('📝 Reason for rescheduling:', 'Patient request') || 'Rescheduled';
+    const dateDialogRef = this.dialog.open(InputDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Reschedule Session',
+        message: `Patient: ${patientName}\nCurrent Date: ${currentDate}\n\nEnter the new date (YYYY-MM-DD):`,
+        inputLabel: 'New Date',
+        inputValue: defaultDate,
+        placeholder: '2026-02-15',
+        confirmText: 'Next',
+        icon: 'event',
+        color: 'primary',
+        required: true
+      } as InputDialogData
+    });
+
+    dateDialogRef.afterClosed().subscribe((dateResult: InputDialogResult) => {
+      if (!dateResult?.confirmed || !dateResult.value) return;
+      
+      const newDateStr = dateResult.value;
+      
+      // Validate date format
+      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRegex.test(newDateStr)) {
+        this.showToast('Invalid date format. Use YYYY-MM-DD', 'Error');
+        return;
+      }
+      
+      const reasonDialogRef = this.dialog.open(InputDialogComponent, {
+        width: '420px',
+        data: {
+          title: 'Reason for Rescheduling',
+          inputLabel: 'Reason',
+          inputValue: 'Patient request',
+          confirmText: 'Reschedule',
+          icon: 'edit_note',
+          color: 'primary'
+        } as InputDialogData
+      });
+
+      reasonDialogRef.afterClosed().subscribe((reasonResult: InputDialogResult) => {
+        const reason = reasonResult?.confirmed ? (reasonResult.value || 'Rescheduled') : 'Rescheduled';
     
     this.loading = true;
     console.log('📅 Rescheduling session:', { scheduleId, newDate: newDateStr, reason });
     
-    // Update session date in backend
     this.scheduleService.rescheduleSession(scheduleId, newDateStr).subscribe({
       next: (response: any) => {
         if (response.success) {
@@ -748,12 +820,12 @@ export class PatientList implements OnInit {
             scheduleID: scheduleId,
             reason: reason,
             details: `Session rescheduled from ${currentDate} to ${newDateStr}`,
-            recordedBy: 'System',
+            recordedBy: this.authService.getUsername(),
             oldDateTime: currentDate,
             newDateTime: newDateStr
           };
           
-          this.http.post('http://localhost:5000/api/PatientActivity/rescheduled', activityData).subscribe({
+          this.http.post(`${environment.apiUrl}/api/PatientActivity/rescheduled`, activityData).subscribe({
             next: () => {
               // Update local patient data to trigger row color change
               patient.isRescheduled = true;
@@ -795,6 +867,8 @@ export class PatientList implements OnInit {
         this.loading = false;
       }
     });
+      }); // end reasonDialogRef.afterClosed
+    }); // end dateDialogRef.afterClosed
   }
 
   onMarkMissed(patient: any): void {
@@ -803,7 +877,7 @@ export class PatientList implements OnInit {
     
     if (!patient) {
       console.error('❌ No patient data');
-      alert('Error: No patient data provided');
+      this.showToast('Error: No patient data provided', 'Error');
       return;
     }
     
@@ -812,7 +886,7 @@ export class PatientList implements OnInit {
     
     if (!patientId) {
       console.error('❌ No patient ID found');
-      alert(`Error: Patient ID not found!\n\nAvailable fields: ${Object.keys(patient).join(', ')}`);
+      this.showToast('Error: Patient ID not found', 'Error');
       return;
     }
     
@@ -824,34 +898,34 @@ export class PatientList implements OnInit {
                     `• May affect future scheduling\n\n` +
                     `Confirm marking as missed?`;
     
-    console.log('❌ Showing confirmation:', message);
-    
-    if (confirm(message)) {
+    const missedDialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Mark as Missed (No-Show)',
+        message: message,
+        confirmText: 'Mark Missed',
+        icon: 'person_off',
+        color: 'warn'
+      } as ConfirmDialogData
+    });
+
+    missedDialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) return;
       console.log('✅ User confirmed - marking as missed');
       this.loading = true;
       
-      // Get schedule ID from patient data
       const scheduleId = patient.scheduleID || patient.todaySession?.scheduleId;
       
       if (scheduleId && scheduleId > 0) {
-        // Call backend to mark session as missed
         this.scheduleService.markSessionAsMissed(scheduleId, 'No-Show', 'Patient did not arrive for scheduled session').subscribe({
           next: (response) => {
             if (response.success) {
-              // Update local patient data to trigger row color change
               patient.isMissed = true;
               patient.sessionStatus = 'Missed';
-              
-              // Manually add CSS class to the row immediately
               this.updateRowColor(patient.patientId || patient.patientID, 'row-missed');
-              
-              // Force grid refresh to show color change
               this.refreshGrids();
-              
               this.showToast(`${patientName} marked as MISSED. Session recorded as no-show.`, 'Warning');
               this.loading = false;
-              
-              // Reload data in background after a delay
               setTimeout(() => {
                 this.loadReservedPatients();
                 this.loadPatients();
@@ -868,11 +942,10 @@ export class PatientList implements OnInit {
           }
         });
       } else {
-        // No schedule ID, show message
         this.showToast(`${patientName} marked as MISSED (no active session to update)`, 'Warning');
         this.loading = false;
       }
-    }
+    }); // end missedDialogRef.afterClosed
   }
 
   getSlotName(slotId: number | null): string {
@@ -1211,7 +1284,6 @@ export class PatientList implements OnInit {
         // Include current day from midnight to end of day
         startDate = new Date(today);
         endDate = new Date(today);
-        endDate.setHours(23, 59, 59, 999); // End of today
         break;
       case 'last24h':
         startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -1241,9 +1313,17 @@ export class PatientList implements OnInit {
         endDate = today;
     }
 
+    // Format dates in local timezone (YYYY-MM-DD) to avoid UTC conversion issues
+    const formatDate = (date: Date): string => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
     return {
-      startDate: startDate.toISOString().split('T')[0],
-      endDate: endDate.toISOString().split('T')[0]
+      startDate: formatDate(startDate),
+      endDate: formatDate(endDate)
     };
   }
 
@@ -1401,7 +1481,7 @@ export class PatientList implements OnInit {
     
     if (!patient) {
       console.error('❌ No patient data provided');
-      alert('Error: No patient data provided');
+      this.showToast('Error: No patient data provided', 'Error');
       return;
     }
     
@@ -1421,7 +1501,7 @@ export class PatientList implements OnInit {
     if (!patientId) {
       console.error('❌ Invalid patient data - missing ID');
       console.error('❌ Available keys:', Object.keys(patient));
-      alert(`Error: Patient ID not found!\n\nAvailable fields: ${Object.keys(patient).join(', ')}`);
+      this.showToast('Error: Patient ID not found', 'Error');
       return;
     }
     
@@ -1448,17 +1528,11 @@ export class PatientList implements OnInit {
                        `Please create a new HD session for TODAY from the schedule grid.\n\n` +
                        `Go to: Schedule Grid → Select today's date → Assign bed`;
         
-        alert(message);
+        this.showToast(`Cannot activate ${patientName}: outdated session date (${nextSessionDisplay}). Create a new session for today.`, 'Warning');
         console.log('🚫 Activation blocked: Patient has past/invalid session date');
         return;
       } else if (nextSessionDate !== today) {
-        const message = `⚠️ Cannot Activate ${patientName}\n\n` +
-                       `This patient's next session is scheduled for:\n` +
-                       `${nextSessionDisplay}\n\n` +
-                       `You can only activate patients who have sessions scheduled for TODAY.\n\n` +
-                       `Please check the schedule grid or create a session for today.`;
-        
-        alert(message);
+        this.showToast(`Cannot activate ${patientName}: next session is ${nextSessionDisplay}. Only today's sessions can be activated.`, 'Warning');
         console.log('🚫 Activation blocked: Patient session not scheduled for today');
         return;
       }
@@ -1471,10 +1545,22 @@ export class PatientList implements OnInit {
     const confirmMessage = `✅ Activate ${patientName} for today's dialysis session?\n\nThis will:\n• Change status from Pre-Scheduled to Active\n• Make patient appear in Active Patients tab\n• Change bed color to red in schedule grid`;
     console.log('🔵 Showing confirmation dialog:', confirmMessage);
     
-    if (!confirm(confirmMessage)) {
-      console.log('🚫 Activation cancelled by user');
-      return;
-    }
+    const activateDialogRef = this.dialog.open(ConfirmDialogComponent, {
+      width: '420px',
+      data: {
+        title: 'Activate Patient',
+        message: confirmMessage,
+        confirmText: 'Activate',
+        icon: 'play_circle',
+        color: 'primary'
+      } as ConfirmDialogData
+    });
+
+    activateDialogRef.afterClosed().subscribe(confirmed => {
+      if (!confirmed) {
+        console.log('🚫 Activation cancelled by user');
+        return;
+      }
     
     console.log('✅ User confirmed activation');
     console.log('🔵 Calling activation API for patient:', { id: patientId, name: patientName });
@@ -1585,17 +1671,42 @@ export class PatientList implements OnInit {
                          `Would you like to schedule a new session for TODAY?`;
         }
         
-        if (error.status !== 404 && confirm(fullErrorMsg)) {
-          console.log('🔵 User wants to schedule new session - redirecting...');
-          this.router.navigate(['/schedule/hd-session/new', patientId]);
-        } else if (error.status === 404) {
-          alert(fullErrorMsg);
+        if (error.status !== 404) {
+          const errDialogRef = this.dialog.open(ConfirmDialogComponent, {
+            width: '460px',
+            data: {
+              title: `Cannot Activate ${patientName}`,
+              message: fullErrorMsg,
+              confirmText: 'Schedule New Session',
+              cancelText: 'Close',
+              icon: 'error',
+              color: 'warn'
+            } as ConfirmDialogData
+          });
+          errDialogRef.afterClosed().subscribe(wantsSchedule => {
+            if (wantsSchedule) {
+              this.router.navigate(['/schedule/hd-session/new', patientId]);
+            }
+          });
+        } else {
+          this.dialog.open(ConfirmDialogComponent, {
+            width: '460px',
+            data: {
+              title: 'Backend Not Found',
+              message: fullErrorMsg,
+              confirmText: 'OK',
+              cancelText: 'Close',
+              icon: 'cloud_off',
+              color: 'warn'
+            } as ConfirmDialogData
+          });
         }
         
         this.showToast(`❌ ${errorMsg}`, 'Error');
         this.loadingReserved = false;
       }
     });
+    }); // end activateDialogRef.afterClosed
   }
 
   // View history for a reserved patient
@@ -1604,15 +1715,24 @@ export class PatientList implements OnInit {
     this.router.navigate(['/patients', patient.patientId, 'history']);
   }
 
-  openPatientInfoDialog(patient: Patient): void {
+  openPatientInfoDialog(patient: any): void {
     this.dialog.open(PatientInfoDialogComponent, {
-      width: '450px',
+      width: '480px',
       data: {
-        name: patient.name,
-        hdStartDate: patient.hdStartDate,
-        hdCycle: patient.hdCycle,
-        bedNumber: patient.bedNumber,
-        totalDialysisCompleted: patient.totalDialysisCompleted || 0
+        name: patient.name || patient.Name || 'Unknown',
+        mrn: patient.mrn || patient.MRN || null,
+        age: patient.age || patient.Age || null,
+        gender: patient.gender || patient.Gender || null,
+        contactNumber: patient.contactNumber || patient.ContactNumber || null,
+        hdStartDate: patient.hdStartDate || patient.HDStartDate || null,
+        hdCycle: patient.hdCycle || patient.HDCycle || null,
+        hdFrequency: patient.hdFrequency || patient.HDFrequency || null,
+        bedNumber: patient.bedNumber || patient.BedNumber || null,
+        totalDialysisCompleted: patient.totalDialysisCompleted || patient.TotalDialysisCompleted || 0,
+        dryWeight: patient.dryWeight || patient.DryWeight || null,
+        dialyserType: patient.dialyserType || patient.DialyserType || null,
+        prescribedDuration: patient.prescribedDuration || patient.PrescribedDuration || null,
+        guardianName: patient.guardianName || patient.GuardianName || null
       }
     });
   }
@@ -1801,53 +1921,62 @@ export class PatientList implements OnInit {
     const patientName = patient.name;
     const scheduleId = patient.scheduleId || patient.ScheduleID;
     
-    const choice = prompt(
-      `Patient: ${patientName} is late!\n\n` +
-      `Choose an option:\n` +
-      `1. Reschedule to Morning (06:00 - 10:00)\n` +
-      `2. Reschedule to Afternoon (11:00 - 15:00)\n` +
-      `3. Reschedule to Evening (16:00 - 20:00)\n` +
-      `4. Reschedule to Night (21:00 - 01:00)\n` +
-      `5. Mark as Missed\n\n` +
-      `Enter number (1-5):`
-    );
-    
-    if (!choice) return;
-    
-    const slotMap: { [key: string]: number } = {
-      '1': 1, // Morning
-      '2': 2, // Afternoon
-      '3': 3, // Evening
-      '4': 4  // Night
-    };
-    
-    if (choice === '5') {
-      // Mark as missed
-      this.onMarkAsMissed(patient);
-      return;
-    }
-    
-    const newSlotId = slotMap[choice];
-    if (!newSlotId) {
-      this.showToast('Invalid choice', 'Error');
-      return;
-    }
-    
-    // Update the session's slot
-    this.scheduleService.updateSessionSlot(scheduleId, newSlotId).subscribe({
-      next: (response) => {
-        if (response.success) {
-          const slotNames: { [key: number]: string } = { 1: 'Morning', 2: 'Afternoon', 3: 'Evening', 4: 'Night' };
-          this.showToast(`${patientName} rescheduled to ${slotNames[newSlotId]}`, 'Success');
-          this.loadReservedPatients(this.selectedPreScheduleDateFilter);
-          this.checkPossibleNoShows(); // Refresh no-shows list
-        }
-      },
-      error: (error) => {
-        console.error('Error rescheduling:', error);
-        this.showToast('Failed to reschedule patient', 'Error');
-      }
+    const slotDialogRef = this.dialog.open(InputDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Late Patient - Choose Action',
+        message: `Patient: ${patientName} is late!`,
+        inputLabel: 'Action',
+        inputType: 'select',
+        options: [
+          { value: '1', label: 'Reschedule to Morning (06:00 - 10:00)' },
+          { value: '2', label: 'Reschedule to Afternoon (11:00 - 15:00)' },
+          { value: '3', label: 'Reschedule to Evening (16:00 - 20:00)' },
+          { value: '4', label: 'Reschedule to Night (21:00 - 01:00)' },
+          { value: '5', label: 'Mark as Missed' }
+        ],
+        confirmText: 'Proceed',
+        icon: 'schedule',
+        color: 'accent',
+        required: true
+      } as InputDialogData
     });
+
+    slotDialogRef.afterClosed().subscribe((result: InputDialogResult) => {
+      if (!result?.confirmed || !result.value) return;
+      
+      const choice = result.value;
+      
+      const slotMap: { [key: string]: number } = {
+        '1': 1, '2': 2, '3': 3, '4': 4
+      };
+      
+      if (choice === '5') {
+        this.onMarkAsMissed(patient);
+        return;
+      }
+      
+      const newSlotId = slotMap[choice];
+      if (!newSlotId) {
+        this.showToast('Invalid choice', 'Error');
+        return;
+      }
+      
+      this.scheduleService.updateSessionSlot(scheduleId, newSlotId).subscribe({
+        next: (response) => {
+          if (response.success) {
+            const slotNames: { [key: number]: string } = { 1: 'Morning', 2: 'Afternoon', 3: 'Evening', 4: 'Night' };
+            this.showToast(`${patientName} rescheduled to ${slotNames[newSlotId]}`, 'Success');
+            this.loadReservedPatients(this.selectedPreScheduleDateFilter);
+            this.checkPossibleNoShows();
+          }
+        },
+        error: (error) => {
+          console.error('Error rescheduling:', error);
+          this.showToast('Failed to reschedule patient', 'Error');
+        }
+      });
+    }); // end slotDialogRef.afterClosed
   }
 
   /**
@@ -1871,20 +2000,47 @@ export class PatientList implements OnInit {
       return;
     }
     
-    const reason = prompt('Reason for missed appointment?\n\n1. Sick\n2. Emergency\n3. Transportation\n4. Unknown\n5. Other\n\nEnter number (1-5):');
-    
-    if (!reason) return;
-    
-    const reasonMap: { [key: string]: string } = {
-      '1': 'Sick',
-      '2': 'Emergency',
-      '3': 'Transportation',
-      '4': 'Unknown',
-      '5': 'Other'
-    };
-    
-    const missedReason = reasonMap[reason] || 'Unknown';
-    const notes = prompt('Additional notes (optional):');
+    const missedReasonDialog = this.dialog.open(InputDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Reason for Missed Appointment',
+        message: `Patient: ${patient.name}`,
+        inputLabel: 'Reason',
+        inputType: 'select',
+        options: [
+          { value: 'Sick', label: 'Sick' },
+          { value: 'Emergency', label: 'Emergency' },
+          { value: 'Transportation', label: 'Transportation' },
+          { value: 'Unknown', label: 'Unknown' },
+          { value: 'Other', label: 'Other' }
+        ],
+        confirmText: 'Next',
+        icon: 'person_off',
+        color: 'warn',
+        required: true
+      } as InputDialogData
+    });
+
+    missedReasonDialog.afterClosed().subscribe((reasonResult: InputDialogResult) => {
+      if (!reasonResult?.confirmed || !reasonResult.value) return;
+      
+      const missedReason = reasonResult.value;
+      
+      const notesDialog = this.dialog.open(InputDialogComponent, {
+        width: '440px',
+        data: {
+          title: 'Additional Notes',
+          message: `Reason: ${missedReason}`,
+          inputLabel: 'Notes (optional)',
+          inputType: 'textarea',
+          confirmText: 'Mark as Missed',
+          icon: 'edit_note',
+          color: 'warn'
+        } as InputDialogData
+      });
+
+      notesDialog.afterClosed().subscribe((notesResult: InputDialogResult) => {
+        const notes = notesResult?.confirmed ? notesResult.value : '';
     
     console.log('🔵 Calling markSessionAsMissed API with:', { scheduleId, missedReason, notes });
     
@@ -1894,7 +2050,7 @@ export class PatientList implements OnInit {
         if (response.success) {
           this.showToast(`${patient.name} marked as missed: ${missedReason}`, 'Success');
           this.loadReservedPatients(this.selectedPreScheduleDateFilter);
-          this.checkPossibleNoShows(); // Refresh no-shows list
+          this.checkPossibleNoShows();
         } else {
           this.showToast('Failed to mark session as missed', 'Error');
         }
@@ -1904,33 +2060,48 @@ export class PatientList implements OnInit {
         this.showToast(`Failed to mark session as missed: ${error.message}`, 'Error');
       }
     });
+      }); // end notesDialog.afterClosed
+    }); // end missedReasonDialog.afterClosed
   }
 
   // ==================== SESSION TRACKING METHODS ====================
 
   /**
-   * Check if this is the patient's last scheduled session
-   * Returns true if patient has 1 or fewer pre-scheduled sessions remaining
+   * Check if this is the patient's last scheduled session.
+   * Returns true ONLY when we have reliable data showing <= 1 remaining session.
+   * Returns false when no pre-scheduled data is available (avoids false "LAST" badges).
    */
   isLastSession(patient: any): boolean {
     const sessionInfo = this.getSessionInfo(patient);
-    return sessionInfo.remaining <= 1;
+    // Only show "LAST" if we actually found this patient in the pre-scheduled list
+    // and they have exactly 0 or 1 remaining sessions.
+    // If hasData is false, we don't have reliable info — default to false.
+    return sessionInfo.hasData && sessionInfo.remaining <= 1;
   }
 
   /**
-   * Get session information for a patient
+   * Get session information for a patient.
+   * `hasData` indicates whether we actually found pre-scheduled sessions 
+   * for this patient (false means we can't determine remaining count).
    */
-  getSessionInfo(patient: any): { remaining: number, completed: number, total: number } {
-    // Get patient's pre-scheduled sessions from reservedPatients list
-    const patientSessions = this.reservedPatients.filter((p: any) => 
-      (p.patientId || p.patientID || p.PatientID) === patient.patientID
-    );
+  getSessionInfo(patient: any): { remaining: number, completed: number, total: number, hasData: boolean } {
+    const patientId = patient.patientID || patient.patientId || patient.PatientID;
+    
+    // Get patient's FUTURE pre-scheduled sessions from reservedPatients list
+    const patientSessions = this.reservedPatients.filter((p: any) => {
+      const pId = p.patientId || p.patientID || p.PatientID;
+      return pId === patientId;
+    });
 
     const remaining = patientSessions.length;
     const completed = patient.totalDialysisCompleted || 0;
     const total = remaining + completed;
+    
+    // hasData is true only if we found at least one entry for this patient
+    // OR if completed > 0 (patient has history, 0 remaining is meaningful)
+    const hasData = patientSessions.length > 0 || completed > 0;
 
-    return { remaining, completed, total };
+    return { remaining, completed, total, hasData };
   }
 
   /**
@@ -1939,9 +2110,9 @@ export class PatientList implements OnInit {
   getCompleteSessionButtonTitle(patient: any): string {
     const sessionInfo = this.getSessionInfo(patient);
     
-    if (sessionInfo.remaining <= 1) {
+    if (sessionInfo.hasData && sessionInfo.remaining <= 1) {
       return `⚠️ FINAL SESSION - Complete this session (${sessionInfo.completed} completed)`;
-    } else if (sessionInfo.remaining > 1) {
+    } else if (sessionInfo.hasData && sessionInfo.remaining > 1) {
       return `Complete today's session (${sessionInfo.remaining} remaining)`;
     } else {
       return `Complete dialysis session (${sessionInfo.completed} sessions completed)`;

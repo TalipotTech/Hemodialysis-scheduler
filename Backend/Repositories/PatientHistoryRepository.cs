@@ -1,5 +1,6 @@
 using HDScheduler.API.Data;
 using HDScheduler.API.Models;
+using HDScheduler.API.Services;
 using Dapper;
 using Microsoft.Extensions.Logging;
 
@@ -11,17 +12,20 @@ public interface IPatientHistoryRepository
     Task<DetailedSessionView?> GetSessionDetailsAsync(int scheduleId);
     Task<PatientVitalTrends?> GetVitalTrendsAsync(int patientId, int? lastNSessions = null);
     Task<TreatmentStatistics?> GetTreatmentStatisticsAsync(int patientId);
+    Task<SessionStats?> GetSessionStatsAsync(int patientId);
 }
 
 public class PatientHistoryRepository : IPatientHistoryRepository
 {
     private readonly DapperContext _context;
     private readonly ILogger<PatientHistoryRepository> _logger;
+    private readonly IHDCycleService _hdCycleService;
 
-    public PatientHistoryRepository(DapperContext context, ILogger<PatientHistoryRepository> logger)
+    public PatientHistoryRepository(DapperContext context, ILogger<PatientHistoryRepository> logger, IHDCycleService hdCycleService)
     {
         _context = context;
         _logger = logger;
+        _hdCycleService = hdCycleService;
     }
 
     public async Task<PatientTreatmentHistory?> GetPatientHistoryAsync(int patientId)
@@ -41,8 +45,8 @@ public class PatientHistoryRepository : IPatientHistoryRepository
         
         if (patient == null) return null;
 
-        // Get all sessions with related data - only select columns that exist in HDSchedule table
-        // Show only completed/discharged sessions for patient history
+        // Get all past sessions: Completed, Discharged, Missed, and Cancelled
+        // This provides a complete and accurate patient history
         var sessionsQuery = @"
             SELECT 
                 h.ScheduleID, h.SessionDate, h.PatientID, h.SlotID, h.BedNumber,
@@ -53,7 +57,8 @@ public class PatientHistoryRepository : IPatientHistoryRepository
                 h.AccessType, h.AccessLocation,
                 h.BloodPressure, h.Symptoms, h.BloodTestDone,
                 h.SessionStatus, h.TreatmentStartTime, h.TreatmentCompletionTime, h.DischargeTime,
-                h.IsDischarged, h.IsMovedToHistory, h.CreatedAt, h.UpdatedAt,
+                h.IsDischarged, h.IsMovedToHistory, h.IsMissed, h.MissedReason, h.MissedNotes,
+                h.CreatedAt, h.UpdatedAt,
                 h.AssignedDoctor, h.AssignedNurse, h.CreatedByStaffName, h.CreatedByStaffRole,
                 h.PreWeight, h.PreTemperature, h.PreBPSitting, h.AccessBleedingTime, h.AccessStatus, h.Complications,
                 h.PostWeight, h.PostSBP, h.PostDBP, h.PostHR, h.TotalFluidRemoved, h.PostAccessStatus,
@@ -75,28 +80,95 @@ public class PatientHistoryRepository : IPatientHistoryRepository
             LEFT JOIN Staff n ON h.AssignedNurse = n.StaffID
             LEFT JOIN HDLogs l ON h.ScheduleID = l.ScheduleID
             WHERE h.PatientID = @PatientID
-                AND h.IsDischarged = 1
+                AND h.SessionStatus IN ('Completed', 'Discharged', 'Missed', 'Cancelled')
+                AND h.SessionDate <= GETDATE()
             ORDER BY h.SessionDate DESC";
 
-        var sessions = (await connection.QueryAsync<TreatmentSessionSummary>(sessionsQuery, new { PatientID = patientId })).ToList();
+        var allDbSessions = (await connection.QueryAsync<TreatmentSessionSummary>(sessionsQuery, new { PatientID = patientId })).ToList();
         
-        _logger.LogInformation("Patient {PatientId} history: Found {SessionCount} sessions. Today is {Today}", 
-            patientId, sessions.Count, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        
-        foreach (var session in sessions.Take(5))
+        _logger.LogInformation("Patient {PatientId} history: Found {SessionCount} raw sessions in DB. Today is {Today}", 
+            patientId, allDbSessions.Count, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+
+        // Build the history based on the patient's HD cycle dates.
+        // For every expected cycle date from HDStartDate to today:
+        //   - If a Completed/Discharged session exists on that date, show it
+        //   - Otherwise, mark it as Missed
+        var hdCycle = patient.HDCycle;
+        var hdStartDate = patient.HDStartDate ?? patient.CreatedAt;
+        List<TreatmentSessionSummary> sessions;
+
+        if (!string.IsNullOrEmpty(hdCycle) && hdStartDate != default)
         {
-            _logger.LogInformation("  Session {ScheduleId}: Date={SessionDate}, Status={SessionStatus}, Discharged={IsDischarged}", 
-                session.ScheduleID, session.SessionDate, session.SessionStatus, session.IsDischarged);
+            // Index actual completed/discharged sessions by date for fast lookup
+            var completedByDate = allDbSessions
+                .Where(s =>
+                {
+                    var status = (s.SessionStatus ?? "").ToLower();
+                    return status == "completed" || status == "discharged";
+                })
+                .GroupBy(s => s.SessionDate.Date)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            // Generate all expected HD cycle dates from start to today
+            var today = DateTime.Today;
+            var expectedDates = new List<DateTime>();
+            for (var date = hdStartDate.Date; date <= today; date = date.AddDays(1))
+            {
+                if (_hdCycleService.ShouldHaveDialysisOnDate(hdCycle, date, hdStartDate))
+                {
+                    expectedDates.Add(date);
+                }
+            }
+
+            // Build the session list: completed if session exists, missed otherwise
+            sessions = new List<TreatmentSessionSummary>();
+            foreach (var expectedDate in expectedDates)
+            {
+                if (completedByDate.TryGetValue(expectedDate, out var actualSession))
+                {
+                    sessions.Add(actualSession);
+                }
+                else
+                {
+                    // No completed session on this cycle date => Missed
+                    sessions.Add(new TreatmentSessionSummary
+                    {
+                        PatientID = patientId,
+                        SessionDate = expectedDate,
+                        SessionStatus = "Missed",
+                        IsMissed = true,
+                        PatientName = patient.Name,
+                        HDCycle = hdCycle
+                    });
+                }
+            }
+
+            // Order by date descending (most recent first)
+            sessions = sessions.OrderByDescending(s => s.SessionDate).ToList();
+
+            _logger.LogInformation("Patient {PatientId} history: {Expected} expected cycle dates, {Completed} completed, {Missed} missed (cycle: {HDCycle})", 
+                patientId, expectedDates.Count, completedByDate.Count, expectedDates.Count - completedByDate.Count, hdCycle);
+        }
+        else
+        {
+            // No HD cycle info available, return raw sessions as-is
+            sessions = allDbSessions;
+            _logger.LogInformation("Patient {PatientId} history: No HD cycle info, returning {Count} raw sessions", 
+                patientId, sessions.Count);
         }
 
         // Get statistics
         var statistics = await GetTreatmentStatisticsAsync(patientId);
+        
+        // Compute session stats from the filtered list so counts match what is displayed
+        var sessionStats = ComputeSessionStatsFromSessions(sessions);
 
         return new PatientTreatmentHistory
         {
             PatientInfo = patient,
             Sessions = sessions,
-            Statistics = statistics
+            Statistics = statistics,
+            SessionStats = sessionStats
         };
     }
 
@@ -242,7 +314,9 @@ public class PatientHistoryRepository : IPatientHistoryRepository
                 l.PostBP as BloodPressurePost
             FROM HDSchedule h
             LEFT JOIN HDLogs l ON h.ScheduleID = l.ScheduleID
-            WHERE h.PatientID = @PatientID AND h.IsDischarged = 1
+            WHERE h.PatientID = @PatientID 
+              AND h.SessionStatus IN ('Completed', 'Discharged')
+              AND h.IsDischarged = 1
             ORDER BY h.SessionDate DESC";
 
         var data = await connection.QueryAsync<dynamic>(query, new { PatientID = patientId });
@@ -309,6 +383,7 @@ public class PatientHistoryRepository : IPatientHistoryRepository
     {
         using var connection = _context.CreateConnection();
         
+        // Only count real completed sessions (with IsDischarged = 1) for statistics
         var query = @"
             SELECT 
                 COUNT(h.ScheduleID) as TotalSessions,
@@ -326,7 +401,9 @@ public class PatientHistoryRepository : IPatientHistoryRepository
                  WHERE s.PatientID = @PatientID) as TotalMedicationsAdministered
             FROM HDSchedule h
             LEFT JOIN HDLogs l ON h.ScheduleID = l.ScheduleID
-            WHERE h.PatientID = @PatientID AND h.IsDischarged = 1";
+            WHERE h.PatientID = @PatientID 
+              AND h.SessionStatus IN ('Completed', 'Discharged')
+              AND h.IsDischarged = 1";
 
         var stats = await connection.QueryFirstOrDefaultAsync<TreatmentStatistics>(query, new { PatientID = patientId });
 
@@ -348,4 +425,77 @@ public class PatientHistoryRepository : IPatientHistoryRepository
 
         return stats;
     }
+
+    public async Task<SessionStats?> GetSessionStatsAsync(int patientId)
+    {
+        // This method is kept for backward compatibility but the main history flow
+        // now uses ComputeSessionStatsFromSessions() with the filtered session list.
+        using var connection = _context.CreateConnection();
+        
+        var query = @"
+            SELECT 
+                COUNT(CASE WHEN SessionStatus IN ('Completed', 'Discharged') AND IsDischarged = 1 THEN 1 END) as CompletedCount,
+                COUNT(CASE WHEN SessionStatus = 'Missed' OR IsMissed = 1 THEN 1 END) as MissedCount,
+                COUNT(CASE WHEN SessionStatus = 'Cancelled' THEN 1 END) as CancelledCount,
+                MIN(CASE WHEN SessionStatus IN ('Completed', 'Discharged') AND IsDischarged = 1 THEN SessionDate END) as FirstSessionDate,
+                MAX(CASE WHEN SessionStatus IN ('Completed', 'Discharged') AND IsDischarged = 1 THEN SessionDate END) as LastSessionDate
+            FROM HDSchedule
+            WHERE PatientID = @PatientID
+              AND SessionStatus IN ('Completed', 'Discharged', 'Missed', 'Cancelled')
+              AND SessionDate <= GETDATE()";
+
+        return await connection.QueryFirstOrDefaultAsync<SessionStats>(query, new { PatientID = patientId });
+    }
+
+    /// <summary>
+    /// Compute session stats from an already-filtered session list so the stats
+    /// match exactly what is displayed in the Detailed Session Records.
+    /// </summary>
+    private SessionStats ComputeSessionStatsFromSessions(List<TreatmentSessionSummary> sessions)
+    {
+        var completedSessions = sessions.Where(s =>
+        {
+            var status = (s.SessionStatus ?? "").ToLower();
+            return (status == "completed" || status == "discharged") && s.IsDischarged;
+        }).ToList();
+
+        var missedSessions = sessions.Where(s =>
+        {
+            var status = (s.SessionStatus ?? "").ToLower();
+            return status == "missed" || s.IsMissed;
+        }).ToList();
+
+        var cancelledSessions = sessions.Where(s =>
+        {
+            var status = (s.SessionStatus ?? "").ToLower();
+            return status == "cancelled";
+        }).ToList();
+
+        return new SessionStats
+        {
+            CompletedCount = completedSessions.Count,
+            MissedCount = missedSessions.Count,
+            CancelledCount = cancelledSessions.Count,
+            FirstSessionDate = completedSessions.Any() 
+                ? completedSessions.Min(s => s.SessionDate) 
+                : null,
+            LastSessionDate = completedSessions.Any() 
+                ? completedSessions.Max(s => s.SessionDate) 
+                : null
+        };
+    }
+}
+
+// Session statistics DTO
+public class SessionStats
+{
+    public int CompletedCount { get; set; }
+    public int MissedCount { get; set; }
+    public int CancelledCount { get; set; }
+    public DateTime? FirstSessionDate { get; set; }
+    public DateTime? LastSessionDate { get; set; }
+    public int TotalCount => CompletedCount + MissedCount + CancelledCount;
+    public decimal AttendanceRate => TotalCount > 0 
+        ? Math.Round((decimal)CompletedCount / TotalCount * 100, 1) 
+        : 0;
 }

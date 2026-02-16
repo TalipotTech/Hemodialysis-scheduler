@@ -32,6 +32,13 @@ public class AuditLogRepository : IAuditLogRepository
         return logs.ToList();
     }
 
+    public async Task<int> GetTotalCountAsync()
+    {
+        var query = "SELECT COUNT(*) FROM AuditLogs";
+        using var connection = _context.CreateConnection();
+        return await connection.QuerySingleAsync<int>(query);
+    }
+
     public async Task<List<AuditLog>> GetByUserAsync(int userId, int skip = 0, int take = 100)
     {
         var query = @"SELECT * FROM AuditLogs WHERE Username = (SELECT Username FROM Users WHERE UserID = @UserID)

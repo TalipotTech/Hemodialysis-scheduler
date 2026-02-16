@@ -29,7 +29,11 @@ export class ScheduleService {
   getSlotSchedule(slotId: number, date?: Date, excludeScheduleId?: number): Observable<ApiResponse<SlotSchedule>> {
     let params = new HttpParams();
     if (date) {
-      params = params.set('date', date.toISOString());
+      // Send date as YYYY-MM-DD to avoid timezone conversion issues
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      params = params.set('date', `${year}-${month}-${day}`);
     }
     if (excludeScheduleId) {
       params = params.set('excludeScheduleId', excludeScheduleId.toString());
