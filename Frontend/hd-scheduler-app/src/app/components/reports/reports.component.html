@@ -1,0 +1,439 @@
+<div class="reports-container">
+  <!-- Header -->
+  <div class="reports-header">
+    <div class="header-left">
+      <button mat-icon-button (click)="goBack()">
+        <mat-icon>arrow_back</mat-icon>
+      </button>
+      <h1>Reports & Analytics</h1>
+    </div>
+    <div class="header-right">
+      <button mat-raised-button color="primary" (click)="exportCurrentTabPdf()">
+        <mat-icon>picture_as_pdf</mat-icon>
+        Export PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- Date Range Filter -->
+  <div class="filter-bar">
+    <mat-button-toggle-group [value]="selectedRange" (change)="onRangeChange($event.value)">
+      <mat-button-toggle value="7d">Last 7 Days</mat-button-toggle>
+      <mat-button-toggle value="30d">Last 30 Days</mat-button-toggle>
+      <mat-button-toggle value="90d">Last 3 Months</mat-button-toggle>
+    </mat-button-toggle-group>
+    <span class="date-label">{{ startDate | date:'mediumDate' }} - {{ endDate | date:'mediumDate' }}</span>
+  </div>
+
+  <!-- Tabs -->
+  <mat-tab-group [(selectedIndex)]="activeTabIndex" (selectedTabChange)="onTabChange($event.index)" animationDuration="200ms">
+
+    <!-- Tab 1: Patient Volume -->
+    <mat-tab label="Patient Volume">
+      <div class="tab-content">
+        @if (loadingVolume) {
+          <div class="loading-spinner"><mat-spinner diameter="40"></mat-spinner></div>
+        } @else if (patientVolume) {
+          <div class="summary-cards">
+            <div class="summary-card blue">
+              <mat-icon>people</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ patientVolume.totalPatients }}</span>
+                <span class="card-label">Total Patients</span>
+              </div>
+            </div>
+            <div class="summary-card green">
+              <mat-icon>event_available</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ patientVolume.totalSessions }}</span>
+                <span class="card-label">Total Sessions</span>
+              </div>
+            </div>
+            <div class="summary-card purple">
+              <mat-icon>trending_up</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ getAvgDailyVolume() | number:'1.1-1' }}</span>
+                <span class="card-label">Avg Daily Volume</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-row">
+            <div class="chart-card wide">
+              <h3>Daily Patient Volume</h3>
+              <canvas #volumeChart></canvas>
+            </div>
+          </div>
+
+          <div class="charts-row">
+            <div class="chart-card">
+              <h3>Volume by Slot</h3>
+              <canvas #slotVolumeChart></canvas>
+            </div>
+          </div>
+
+          @if (patientVolume.volumeBySlot?.length) {
+            <div class="data-table-card">
+              <h3>Slot Breakdown</h3>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Slot</th>
+                    <th>Total Assignments</th>
+                    <th>Unique Patients</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (slot of patientVolume.volumeBySlot; track slot.slotName) {
+                    <tr>
+                      <td>{{ slot.slotName }}</td>
+                      <td>{{ slot.totalAssignments }}</td>
+                      <td>{{ slot.uniquePatients }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else {
+          <div class="no-data">No patient volume data available for this period.</div>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- Tab 2: Occupancy Rates -->
+    <mat-tab label="Occupancy Rates">
+      <div class="tab-content">
+        @if (loadingOccupancy) {
+          <div class="loading-spinner"><mat-spinner diameter="40"></mat-spinner></div>
+        } @else if (occupancyReport) {
+          <div class="summary-cards">
+            <div class="summary-card blue">
+              <mat-icon>hotel</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ occupancyReport.totalBeds }}</span>
+                <span class="card-label">Total Beds</span>
+              </div>
+            </div>
+            <div class="summary-card orange">
+              <mat-icon>bed</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ occupancyReport.occupiedBeds }}</span>
+                <span class="card-label">Occupied</span>
+              </div>
+            </div>
+            <div class="summary-card green">
+              <mat-icon>check_circle</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ occupancyReport.availableBeds }}</span>
+                <span class="card-label">Available</span>
+              </div>
+            </div>
+            <div class="summary-card purple">
+              <mat-icon>donut_large</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ occupancyReport.overallOccupancyRate | number:'1.1-1' }}%</span>
+                <span class="card-label">Occupancy Rate</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-row">
+            <div class="chart-card">
+              <h3>Overall Occupancy</h3>
+              <canvas #occupancyPieChart></canvas>
+            </div>
+            <div class="chart-card">
+              <h3>Occupancy by Slot</h3>
+              <canvas #occupancyBarChart></canvas>
+            </div>
+          </div>
+
+          @if (occupancyReport.slotOccupancy?.length) {
+            <div class="data-table-card">
+              <h3>Slot Occupancy Breakdown</h3>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Slot</th>
+                    <th>Max Beds</th>
+                    <th>Occupied</th>
+                    <th>Occupancy Rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (slot of occupancyReport.slotOccupancy; track slot.slotID) {
+                    <tr>
+                      <td>{{ slot.slotName }}</td>
+                      <td>{{ slot.maxBeds }}</td>
+                      <td>{{ slot.occupiedBeds }}</td>
+                      <td>
+                        <div class="rate-cell">
+                          <div class="rate-bar" [style.width.%]="slot.occupancyRate"></div>
+                          <span>{{ slot.occupancyRate | number:'1.1-1' }}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else {
+          <div class="no-data">No occupancy data available.</div>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- Tab 3: Treatment Completion -->
+    <mat-tab label="Treatment Completion">
+      <div class="tab-content">
+        @if (loadingCompletion) {
+          <div class="loading-spinner"><mat-spinner diameter="40"></mat-spinner></div>
+        } @else if (completionReport) {
+          <div class="summary-cards">
+            <div class="summary-card blue">
+              <mat-icon>assignment</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ completionReport.totalSessions }}</span>
+                <span class="card-label">Total Sessions</span>
+              </div>
+            </div>
+            <div class="summary-card green">
+              <mat-icon>task_alt</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ completionReport.completedSessions }}</span>
+                <span class="card-label">Completed</span>
+              </div>
+            </div>
+            <div class="summary-card purple">
+              <mat-icon>percent</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ completionReport.completionRate | number:'1.1-1' }}%</span>
+                <span class="card-label">Completion Rate</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-row">
+            <div class="chart-card">
+              <h3>Completion Overview</h3>
+              <canvas #completionPieChart></canvas>
+            </div>
+            <div class="chart-card">
+              <h3>Patient Completion Rates</h3>
+              <canvas #completionBarChart></canvas>
+            </div>
+          </div>
+
+          @if (completionReport.patientCompletion?.length) {
+            <div class="data-table-card">
+              <h3>Per-Patient Completion</h3>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Patient</th>
+                    <th>Total Sessions</th>
+                    <th>Completed</th>
+                    <th>Completion Rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (p of completionReport.patientCompletion; track p.patientID) {
+                    <tr>
+                      <td>{{ p.patientName }}</td>
+                      <td>{{ p.totalSessions }}</td>
+                      <td>{{ p.completedSessions }}</td>
+                      <td>
+                        <div class="rate-cell">
+                          <div class="rate-bar" [style.width.%]="p.completionRate" [class.rate-high]="p.completionRate >= 80" [class.rate-mid]="p.completionRate >= 50 && p.completionRate < 80" [class.rate-low]="p.completionRate < 50"></div>
+                          <span>{{ p.completionRate | number:'1.1-1' }}%</span>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else {
+          <div class="no-data">No treatment completion data available for this period.</div>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- Tab 4: Staff Performance -->
+    <mat-tab label="Staff Performance">
+      <div class="tab-content">
+        @if (loadingStaff) {
+          <div class="loading-spinner"><mat-spinner diameter="40"></mat-spinner></div>
+        } @else if (staffPerformance?.length) {
+          <div class="summary-cards">
+            <div class="summary-card blue">
+              <mat-icon>group</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ staffPerformance!.length }}</span>
+                <span class="card-label">Active Staff</span>
+              </div>
+            </div>
+            <div class="summary-card green">
+              <mat-icon>event_available</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ getTotalStaffSessions() }}</span>
+                <span class="card-label">Total Sessions</span>
+              </div>
+            </div>
+            <div class="summary-card purple">
+              <mat-icon>timer</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ getAvgStaffDuration() | number:'1.0-0' }} min</span>
+                <span class="card-label">Avg Duration</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-row">
+            <div class="chart-card wide">
+              <h3>Sessions per Staff Member</h3>
+              <canvas #staffChart></canvas>
+            </div>
+          </div>
+
+          <div class="data-table-card">
+            <h3>Staff Performance Details</h3>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Staff Name</th>
+                  <th>Role</th>
+                  <th>Sessions Handled</th>
+                  <th>Avg Duration (min)</th>
+                  <th>Completed</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (s of staffPerformance; track s.staffID) {
+                  <tr>
+                    <td>{{ s.staffName }}</td>
+                    <td><span class="role-badge" [attr.data-role]="s.role">{{ s.role }}</span></td>
+                    <td>{{ s.sessionsHandled }}</td>
+                    <td>{{ s.avgSessionDuration ?? '-' }}</td>
+                    <td>{{ s.completedSessions }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="no-data">No staff performance data available for this period.</div>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- Tab 5: Monthly Summary -->
+    <mat-tab label="Monthly Summary">
+      <div class="tab-content">
+        <div class="month-selector">
+          <mat-form-field appearance="outline">
+            <mat-label>Year</mat-label>
+            <mat-select [(value)]="selectedYear" (selectionChange)="loadMonthlySummary()">
+              @for (y of yearOptions; track y) {
+                <option [value]="y">{{ y }}</option>
+                <mat-option [value]="y">{{ y }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Month</mat-label>
+            <mat-select [(value)]="selectedMonth" (selectionChange)="loadMonthlySummary()">
+              @for (m of monthOptions; track m.value) {
+                <mat-option [value]="m.value">{{ m.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        @if (loadingMonthly) {
+          <div class="loading-spinner"><mat-spinner diameter="40"></mat-spinner></div>
+        } @else if (monthlySummary) {
+          <div class="summary-cards">
+            <div class="summary-card blue">
+              <mat-icon>people</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.totalPatients }}</span>
+                <span class="card-label">Total Patients</span>
+              </div>
+            </div>
+            <div class="summary-card teal">
+              <mat-icon>person_add</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.newPatients }}</span>
+                <span class="card-label">New Patients</span>
+              </div>
+            </div>
+            <div class="summary-card green">
+              <mat-icon>event_available</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.totalSessions }}</span>
+                <span class="card-label">Total Sessions</span>
+              </div>
+            </div>
+            <div class="summary-card orange">
+              <mat-icon>task_alt</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.completedSessions }}</span>
+                <span class="card-label">Completed</span>
+              </div>
+            </div>
+            <div class="summary-card purple">
+              <mat-icon>percent</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.completionRate | number:'1.1-1' }}%</span>
+                <span class="card-label">Completion Rate</span>
+              </div>
+            </div>
+            <div class="summary-card red">
+              <mat-icon>donut_large</mat-icon>
+              <div class="card-data">
+                <span class="card-value">{{ monthlySummary.averageOccupancyRate | number:'1.1-1' }}%</span>
+                <span class="card-label">Avg Occupancy</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="monthly-overview-card">
+            <h3>Monthly Overview - {{ getMonthName(monthlySummary.month) }} {{ monthlySummary.year }}</h3>
+            <div class="overview-grid">
+              <div class="overview-item">
+                <span class="overview-label">Total Patients Treated</span>
+                <span class="overview-value">{{ monthlySummary.totalPatients }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">New Patient Registrations</span>
+                <span class="overview-value">{{ monthlySummary.newPatients }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">Total HD Sessions</span>
+                <span class="overview-value">{{ monthlySummary.totalSessions }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">Sessions Completed</span>
+                <span class="overview-value">{{ monthlySummary.completedSessions }}</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">Session Completion Rate</span>
+                <span class="overview-value highlight">{{ monthlySummary.completionRate | number:'1.1-1' }}%</span>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">Average Bed Occupancy</span>
+                <span class="overview-value highlight">{{ monthlySummary.averageOccupancyRate | number:'1.1-1' }}%</span>
+              </div>
+            </div>
+          </div>
+        } @else {
+          <div class="no-data">No data available for the selected month.</div>
+        }
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+</div>

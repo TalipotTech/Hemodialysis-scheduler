@@ -113,13 +113,20 @@ export class ReportsService {
     });
   }
 
+  private formatDate(d: Date): string {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
   getPatientVolume(startDate?: Date, endDate?: Date): Observable<ApiResponse<PatientVolumeReport>> {
     let params = new HttpParams();
     if (startDate) {
-      params = params.set('startDate', startDate.toISOString());
+      params = params.set('startDate', this.formatDate(startDate));
     }
     if (endDate) {
-      params = params.set('endDate', endDate.toISOString());
+      params = params.set('endDate', this.formatDate(endDate));
     }
     return this.http.get<ApiResponse<PatientVolumeReport>>(`${this.apiUrl}/patient-volume`, { 
       headers: this.getHeaders(), 
@@ -130,7 +137,7 @@ export class ReportsService {
   getOccupancyRates(date?: Date): Observable<ApiResponse<OccupancyReport>> {
     let params = new HttpParams();
     if (date) {
-      params = params.set('date', date.toISOString());
+      params = params.set('date', this.formatDate(date));
     }
     return this.http.get<ApiResponse<OccupancyReport>>(`${this.apiUrl}/occupancy-rates`, { 
       headers: this.getHeaders(), 
@@ -141,10 +148,10 @@ export class ReportsService {
   getTreatmentCompletion(startDate?: Date, endDate?: Date): Observable<ApiResponse<TreatmentCompletionReport>> {
     let params = new HttpParams();
     if (startDate) {
-      params = params.set('startDate', startDate.toISOString());
+      params = params.set('startDate', this.formatDate(startDate));
     }
     if (endDate) {
-      params = params.set('endDate', endDate.toISOString());
+      params = params.set('endDate', this.formatDate(endDate));
     }
     return this.http.get<ApiResponse<TreatmentCompletionReport>>(`${this.apiUrl}/treatment-completion`, { 
       headers: this.getHeaders(), 
@@ -155,10 +162,10 @@ export class ReportsService {
   getStaffPerformance(startDate?: Date, endDate?: Date): Observable<ApiResponse<StaffPerformance[]>> {
     let params = new HttpParams();
     if (startDate) {
-      params = params.set('startDate', startDate.toISOString());
+      params = params.set('startDate', this.formatDate(startDate));
     }
     if (endDate) {
-      params = params.set('endDate', endDate.toISOString());
+      params = params.set('endDate', this.formatDate(endDate));
     }
     return this.http.get<ApiResponse<StaffPerformance[]>>(`${this.apiUrl}/staff-performance`, { 
       headers: this.getHeaders(), 

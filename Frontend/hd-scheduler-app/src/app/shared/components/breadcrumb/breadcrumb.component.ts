@@ -161,7 +161,10 @@ export class BreadcrumbComponent implements OnInit {
   }
 
   toggleMenu(): void {
-    // Emit event to toggle sidebar
-    window.dispatchEvent(new CustomEvent('toggleSidebar'));
+    if (this.isDashboard()) {
+      window.dispatchEvent(new CustomEvent('toggleSidebar'));
+    } else {
+      this.goHome();
+    }
   }
 }

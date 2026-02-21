@@ -87,24 +87,8 @@
       }
     </mat-nav-list>
 
-    <!-- Theme Selector & Logout -->
+    <!-- Logout -->
     <div class="sidenav-footer">
-      @if (isExpanded) {
-        <button mat-list-item [matMenuTriggerFor]="themeMenu" class="theme-btn">
-          <mat-icon matListItemIcon>palette</mat-icon>
-          <span matListItemTitle>Theme</span>
-        </button>
-        
-        <mat-menu #themeMenu="matMenu">
-          @for (theme of themes; track theme.name) {
-            <button mat-menu-item (click)="changeTheme(theme.name)" [class.active-theme]="currentTheme.name === theme.name">
-              <mat-icon>{{ currentTheme.name === theme.name ? 'check_circle' : 'circle' }}</mat-icon>
-              <span>{{ theme.displayName }}</span>
-            </button>
-          }
-        </mat-menu>
-      }
-      
       <button mat-list-item (click)="logout()" class="logout-btn">
         <mat-icon matListItemIcon>logout</mat-icon>
         @if (isExpanded) {

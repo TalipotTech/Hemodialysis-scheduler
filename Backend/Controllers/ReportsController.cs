@@ -29,37 +29,43 @@ public class ReportsController : ControllerBase
         {
             var start = startDate ?? DateTime.Now.AddMonths(-1);
             var end = endDate ?? DateTime.Now;
+            var startStr = start.ToString("yyyy-MM-dd");
+            var endStr = end.ToString("yyyy-MM-dd");
 
             using var connection = _context.CreateConnection();
             
             var dailyVolume = await connection.QueryAsync<DailyVolume>(@"
                 SELECT 
-                    CAST(ba.AssignedDate as DATE) as Date,
-                    COUNT(DISTINCT ba.PatientID) as PatientCount
-                FROM BedAssignments ba
-                WHERE ba.AssignedDate >= @StartDate AND ba.AssignedDate <= @EndDate
-                GROUP BY CAST(ba.AssignedDate as DATE)
-                ORDER BY CAST(ba.AssignedDate as DATE)",
-                new { StartDate = start, EndDate = end });
+                    CAST(h.SessionDate AS DATE) as Date,
+                    COUNT(DISTINCT h.PatientID) as PatientCount
+                FROM HDSchedule h
+                WHERE h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
+                    AND h.IsMovedToHistory = 0
+                GROUP BY CAST(h.SessionDate AS DATE)
+                ORDER BY CAST(h.SessionDate AS DATE)",
+                new { StartDate = startStr, EndDate = endStr });
 
             var volumeBySlot = await connection.QueryAsync<SlotVolume>(@"
                 SELECT 
                     s.SlotName,
-                    COUNT(DISTINCT ba.BedID) as TotalAssignments,
-                    COUNT(DISTINCT ba.PatientID) as UniquePatients
-                FROM BedAssignments ba
-                JOIN Slots s ON ba.SlotID = s.SlotID
-                WHERE ba.AssignedDate >= @StartDate AND ba.AssignedDate <= @EndDate
+                    COUNT(h.ScheduleID) as TotalAssignments,
+                    COUNT(DISTINCT h.PatientID) as UniquePatients
+                FROM HDSchedule h
+                JOIN Slots s ON h.SlotID = s.SlotID
+                WHERE h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
+                    AND h.IsMovedToHistory = 0
                 GROUP BY s.SlotName",
-                new { StartDate = start, EndDate = end });
+                new { StartDate = startStr, EndDate = endStr });
 
             var totalPatients = await connection.QueryFirstOrDefaultAsync<int>(
-                "SELECT COUNT(DISTINCT PatientID) FROM BedAssignments WHERE AssignedDate >= @StartDate AND AssignedDate <= @EndDate",
-                new { StartDate = start, EndDate = end });
+                @"SELECT COUNT(DISTINCT PatientID) FROM HDSchedule 
+                  WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var totalSessions = await connection.QueryFirstOrDefaultAsync<int>(
-                "SELECT COUNT(*) FROM BedAssignments WHERE AssignedDate >= @StartDate AND AssignedDate <= @EndDate",
-                new { StartDate = start, EndDate = end });
+                @"SELECT COUNT(*) FROM HDSchedule 
+                  WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var report = new PatientVolumeReport
             {
@@ -87,6 +93,7 @@ public class ReportsController : ControllerBase
         try
         {
             var targetDate = date ?? DateTime.Now;
+            var dateStr = targetDate.ToString("yyyy-MM-dd");
 
             using var connection = _context.CreateConnection();
             
@@ -95,16 +102,21 @@ public class ReportsController : ControllerBase
                     s.SlotID,
                     s.SlotName,
                     s.MaxBeds,
-                    COUNT(ba.BedID) as OccupiedBeds,
-                    CAST(COUNT(ba.BedID) * 100.0 / s.MaxBeds as decimal(5,2)) as OccupancyRate
+                    COUNT(DISTINCT h.BedNumber) as OccupiedBeds,
+                    CASE WHEN s.MaxBeds > 0 
+                        THEN CAST(COUNT(DISTINCT h.BedNumber) * 100.0 / s.MaxBeds as decimal(5,2)) 
+                        ELSE 0 END as OccupancyRate
                 FROM Slots s
-                LEFT JOIN BedAssignments ba ON s.SlotID = ba.SlotID 
-                    AND CAST(ba.AssignedDate as DATE) = CAST(@TargetDate as DATE)
-                    AND ba.IsActive = 1
+                LEFT JOIN HDSchedule h ON s.SlotID = h.SlotID 
+                    AND h.SessionDate = @TargetDate
+                    AND h.BedNumber IS NOT NULL
+                    AND h.IsDischarged = 0
+                    AND h.IsMovedToHistory = 0
+                    AND h.SessionStatus NOT IN ('Cancelled', 'Missed')
                 WHERE s.IsActive = 1
                 GROUP BY s.SlotID, s.SlotName, s.MaxBeds
                 ORDER BY s.SlotID",
-                new { TargetDate = targetDate });
+                new { TargetDate = dateStr });
 
             var totalBeds = slotOccupancy.Sum(s => s.MaxBeds);
             var totalOccupied = slotOccupancy.Sum(s => s.OccupiedBeds);
@@ -138,34 +150,39 @@ public class ReportsController : ControllerBase
         {
             var start = startDate ?? DateTime.Now.AddMonths(-1);
             var end = endDate ?? DateTime.Now;
+            var startStr = start.ToString("yyyy-MM-dd");
+            var endStr = end.ToString("yyyy-MM-dd");
 
             using var connection = _context.CreateConnection();
             
             var totalSessions = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(*) FROM HDLog 
-                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate",
-                new { StartDate = start, EndDate = end });
+                SELECT COUNT(*) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var completedSessions = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(*) FROM HDLog 
+                SELECT COUNT(*) FROM HDSchedule 
                 WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate 
-                AND SessionStatus = 'Completed'",
-                new { StartDate = start, EndDate = end });
+                    AND SessionStatus = 'Completed'
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var patientCompletion = await connection.QueryAsync<PatientCompletion>(@"
                 SELECT 
                     p.PatientID,
                     p.Name as PatientName,
-                    COUNT(h.LogID) as TotalSessions,
+                    COUNT(h.ScheduleID) as TotalSessions,
                     SUM(CASE WHEN h.SessionStatus = 'Completed' THEN 1 ELSE 0 END) as CompletedSessions,
-                    CAST(SUM(CASE WHEN h.SessionStatus = 'Completed' THEN 1 ELSE 0 END) * 100.0 / COUNT(h.LogID) as decimal(5,2)) as CompletionRate
+                    CAST(SUM(CASE WHEN h.SessionStatus = 'Completed' THEN 1 ELSE 0 END) * 100.0 / COUNT(h.ScheduleID) as decimal(5,2)) as CompletionRate
                 FROM Patients p
-                LEFT JOIN HDLog h ON p.PatientID = h.PatientID 
+                INNER JOIN HDSchedule h ON p.PatientID = h.PatientID 
                     AND h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
+                    AND h.IsMovedToHistory = 0
                 GROUP BY p.PatientID, p.Name
-                HAVING COUNT(h.LogID) > 0
+                HAVING COUNT(h.ScheduleID) > 0
                 ORDER BY CompletionRate DESC",
-                new { StartDate = start, EndDate = end });
+                new { StartDate = startStr, EndDate = endStr });
 
             var report = new TreatmentCompletionReport
             {
@@ -195,6 +212,8 @@ public class ReportsController : ControllerBase
         {
             var start = startDate ?? DateTime.Now.AddMonths(-1);
             var end = endDate ?? DateTime.Now;
+            var startStr = start.ToString("yyyy-MM-dd");
+            var endStr = end.ToString("yyyy-MM-dd");
 
             using var connection = _context.CreateConnection();
             
@@ -203,16 +222,29 @@ public class ReportsController : ControllerBase
                     s.StaffID,
                     s.Name as StaffName,
                     s.Role,
-                    COUNT(h.LogID) as SessionsHandled,
-                    AVG(DATEDIFF(MINUTE, h.ActualStartTime, h.ActualEndTime)) as AvgSessionDuration,
-                    SUM(CASE WHEN h.SessionStatus = 'Completed' THEN 1 ELSE 0 END) as CompletedSessions
+                    (SELECT COUNT(*) FROM HDSchedule h 
+                     WHERE (h.AssignedDoctor = s.StaffID OR h.AssignedNurse = s.StaffID)
+                       AND h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
+                       AND h.IsMovedToHistory = 0) as SessionsHandled,
+                    (SELECT AVG(
+                        CASE WHEN h2.TreatmentStartTime IS NOT NULL AND h2.TreatmentCompletionTime IS NOT NULL
+                            THEN DATEDIFF(MINUTE, CAST(h2.TreatmentStartTime AS DATETIME), CAST(h2.TreatmentCompletionTime AS DATETIME))
+                            ELSE NULL END)
+                     FROM HDSchedule h2 
+                     WHERE (h2.AssignedDoctor = s.StaffID OR h2.AssignedNurse = s.StaffID)
+                       AND h2.SessionDate >= @StartDate AND h2.SessionDate <= @EndDate
+                       AND h2.IsMovedToHistory = 0
+                       AND h2.TreatmentStartTime IS NOT NULL 
+                       AND h2.TreatmentCompletionTime IS NOT NULL) as AvgSessionDuration,
+                    (SELECT COUNT(*) FROM HDSchedule h3 
+                     WHERE (h3.AssignedDoctor = s.StaffID OR h3.AssignedNurse = s.StaffID)
+                       AND h3.SessionDate >= @StartDate AND h3.SessionDate <= @EndDate
+                       AND h3.SessionStatus = 'Completed'
+                       AND h3.IsMovedToHistory = 0) as CompletedSessions
                 FROM Staff s
-                LEFT JOIN HDLog h ON s.StaffID = h.TechnicianID 
-                    AND h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
                 WHERE s.IsActive = 1
-                GROUP BY s.StaffID, s.Name, s.Role
                 ORDER BY SessionsHandled DESC",
-                new { StartDate = start, EndDate = end });
+                new { StartDate = startStr, EndDate = endStr });
 
             return Ok(ApiResponse<List<StaffPerformance>>.SuccessResponse(performance.ToList()));
         }
@@ -234,37 +266,53 @@ public class ReportsController : ControllerBase
             var targetMonth = month ?? DateTime.Now.Month;
             var startDate = new DateTime(targetYear, targetMonth, 1);
             var endDate = startDate.AddMonths(1).AddDays(-1);
+            var startStr = startDate.ToString("yyyy-MM-dd");
+            var endStr = endDate.ToString("yyyy-MM-dd");
 
             using var connection = _context.CreateConnection();
             
             var totalPatients = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(DISTINCT PatientID) FROM HDLog 
-                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate",
-                new { StartDate = startDate, EndDate = endDate });
+                SELECT COUNT(DISTINCT PatientID) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var totalSessions = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(*) FROM HDLog 
-                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate",
-                new { StartDate = startDate, EndDate = endDate });
+                SELECT COUNT(*) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var completedSessions = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(*) FROM HDLog 
+                SELECT COUNT(*) FROM HDSchedule 
                 WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate 
-                AND SessionStatus = 'Completed'",
-                new { StartDate = startDate, EndDate = endDate });
+                    AND SessionStatus = 'Completed'
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
-            var avgOccupancy = await connection.QueryFirstOrDefaultAsync<decimal>(@"
-                SELECT AVG(CAST(DailyOccupied * 100.0 / DailyCapacity as decimal(5,2)))
-                FROM (
-                    SELECT 
-                        CAST(ba.AssignedDate as DATE) as AssignmentDate,
-                        COUNT(ba.BedID) as DailyOccupied,
-                        (SELECT SUM(MaxBeds) FROM Slots WHERE IsActive = 1) as DailyCapacity
-                    FROM BedAssignments ba
-                    WHERE ba.AssignedDate >= @StartDate AND ba.AssignedDate <= @EndDate
-                    GROUP BY CAST(ba.AssignedDate as DATE)
-                ) as DailyStats",
-                new { StartDate = startDate, EndDate = endDate });
+            var totalCapacity = await connection.QueryFirstOrDefaultAsync<int>(
+                "SELECT ISNULL(SUM(MaxBeds), 0) FROM Slots WHERE IsActive = 1");
+
+            var daysWithSchedules = await connection.QueryFirstOrDefaultAsync<int>(@"
+                SELECT COUNT(DISTINCT SessionDate) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0
+                    AND BedNumber IS NOT NULL",
+                new { StartDate = startStr, EndDate = endStr });
+
+            var totalOccupiedBedDays = await connection.QueryFirstOrDefaultAsync<int>(@"
+                SELECT COUNT(*) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0
+                    AND BedNumber IS NOT NULL
+                    AND SessionStatus NOT IN ('Cancelled', 'Missed')",
+                new { StartDate = startStr, EndDate = endStr });
+
+            decimal avgOccupancy = 0;
+            if (totalCapacity > 0 && daysWithSchedules > 0)
+            {
+                avgOccupancy = (decimal)totalOccupiedBedDays * 100 / (totalCapacity * daysWithSchedules);
+            }
 
             var newPatients = await connection.QueryFirstOrDefaultAsync<int>(@"
                 SELECT COUNT(*) FROM Patients 
@@ -280,7 +328,7 @@ public class ReportsController : ControllerBase
                 TotalSessions = totalSessions,
                 CompletedSessions = completedSessions,
                 CompletionRate = totalSessions > 0 ? (decimal)completedSessions * 100 / totalSessions : 0,
-                AverageOccupancyRate = avgOccupancy
+                AverageOccupancyRate = Math.Round(avgOccupancy, 1)
             };
 
             return Ok(ApiResponse<MonthlySummary>.SuccessResponse(summary));
@@ -298,31 +346,35 @@ public class ReportsController : ControllerBase
         try
         {
             var targetYear = year ?? DateTime.Now.Year;
-            var startDate = new DateTime(targetYear, 1, 1);
-            var endDate = new DateTime(targetYear, 12, 31);
+            var startStr = $"{targetYear}-01-01";
+            var endStr = $"{targetYear}-12-31";
 
             using var connection = _context.CreateConnection();
             
             var monthlyBreakdown = await connection.QueryAsync<MonthlyBreakdown>(@"
                 SELECT 
-                    MONTH(h.SessionDate) as Month,
+                    MONTH(CAST(h.SessionDate AS DATE)) as [Month],
                     COUNT(*) as TotalSessions,
                     COUNT(DISTINCT h.PatientID) as UniquePatients,
                     SUM(CASE WHEN h.SessionStatus = 'Completed' THEN 1 ELSE 0 END) as CompletedSessions
-                FROM HDLog h
-                WHERE YEAR(h.SessionDate) = @Year
-                GROUP BY MONTH(h.SessionDate)
-                ORDER BY MONTH(h.SessionDate)",
-                new { Year = targetYear });
+                FROM HDSchedule h
+                WHERE h.SessionDate >= @StartDate AND h.SessionDate <= @EndDate
+                    AND h.IsMovedToHistory = 0
+                GROUP BY MONTH(CAST(h.SessionDate AS DATE))
+                ORDER BY MONTH(CAST(h.SessionDate AS DATE))",
+                new { StartDate = startStr, EndDate = endStr });
 
             var totalPatients = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(DISTINCT PatientID) FROM HDLog 
-                WHERE YEAR(SessionDate) = @Year",
-                new { Year = targetYear });
+                SELECT COUNT(DISTINCT PatientID) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var totalSessions = await connection.QueryFirstOrDefaultAsync<int>(@"
-                SELECT COUNT(*) FROM HDLog WHERE YEAR(SessionDate) = @Year",
-                new { Year = targetYear });
+                SELECT COUNT(*) FROM HDSchedule 
+                WHERE SessionDate >= @StartDate AND SessionDate <= @EndDate
+                    AND IsMovedToHistory = 0",
+                new { StartDate = startStr, EndDate = endStr });
 
             var summary = new YearlySummary
             {
