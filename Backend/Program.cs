@@ -86,10 +86,24 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAngularApp", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:4200",
-                "https://lively-pond-08e4f7c00.3.azurestaticapps.net",
-                "https://dev.dialyzeflow.com")
+        // Default (existing) allowed origins - unchanged.
+        var origins = new List<string>
+        {
+            "http://localhost:4200",
+            "https://lively-pond-08e4f7c00.3.azurestaticapps.net",
+            "https://dev.dialyzeflow.com"
+        };
+
+        // Additively merge any extra origins supplied via configuration
+        // (e.g. app setting Cors__AllowedOrigins__0). When the setting is
+        // absent - as in the existing deployment - behaviour is identical.
+        var extra = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+        if (extra != null)
+        {
+            origins.AddRange(extra.Where(o => !string.IsNullOrWhiteSpace(o)));
+        }
+
+        policy.WithOrigins(origins.Distinct().ToArray())
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
