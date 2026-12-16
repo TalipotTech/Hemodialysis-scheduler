@@ -1,5 +1,5 @@
 # ============================================================
-# Step 7 (optional) - Load sample test data + reset session dates
+# Step 7 - Load sample test data + reset session dates
 # ============================================================
 # 1. Runs test-data.sql: 10 sample patients + 10 HD sessions. Rows that
 #    already exist are left alone, so this is safe to re-run.
