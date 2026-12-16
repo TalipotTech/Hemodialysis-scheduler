@@ -1,0 +1,3 @@
+# Database backups written by 08-backup-database.ps1 (contain all test data)
+backups/
+*.bacpac

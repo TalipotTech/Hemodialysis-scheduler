@@ -71,6 +71,22 @@ $SqlServerFqdn   = "$SqlServerName.database.windows.net"
 # Connection string used by the API (also written to the Web App settings)
 $ConnectionString = "Server=tcp:$SqlServerFqdn,1433;Initial Catalog=$DatabaseName;Persist Security Info=False;User ID=$SqlAdminUser;Password=$SqlAdminPassword;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;"
 
+# ------------------------------------------------------------
+# Local copy of the test database (backup / restore, steps 07-09)
+# ------------------------------------------------------------
+# The default local SQL Server instance (Windows auth). LocalDB on this
+# machine is SQL 2016, too old to import an Azure SQL .bacpac, so the
+# full local instance (SQL 2019) is used instead.
+$LocalSqlServer  = "localhost"
+$LocalDatabase   = "HDSchedulerTest"
+$BackupDir       = Join-Path $PSScriptRoot "backups"   # .bacpac files (gitignored)
+
+# sqlcmd connection arguments for the Azure test DB, or the local copy.
+function Get-SqlcmdTarget([switch]$Local) {
+    if ($Local) { return @('-S', $LocalSqlServer, '-E', '-C', '-d', $LocalDatabase) }
+    return @('-S', $SqlServerFqdn, '-U', $SqlAdminUser, '-P', $SqlAdminPassword, '-d', $DatabaseName)
+}
+
 function Write-Header($text) {
     Write-Host ""
     Write-Host "=====================================================" -ForegroundColor Cyan
