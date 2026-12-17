@@ -10,23 +10,46 @@ namespace HDScheduler.API.Services.AI
         Task<bool> ValidateApiKeyAsync(string apiKey);
     }
     
+    /// <summary>
+    /// The Gemini model every AI feature uses. Google retires models regularly
+    /// (gemini-2.0-flash was shut down on 1 June 2026), so this is the single
+    /// place to change it. It can also be overridden without a rebuild through
+    /// configuration: "Gemini:Model" (app setting Gemini__Model) and
+    /// "Gemini:ApiVersion" (Gemini__ApiVersion).
+    /// </summary>
+    public static class GeminiDefaults
+    {
+        public const string Model = "gemini-3.6-flash";
+        public const string ApiVersion = "v1beta";
+        public const int ThinkingTokenHeadroom = 4096;
+    }
+
     public class GeminiClient : IGeminiClient
     {
         private readonly HttpClient _httpClient;
         private readonly ILogger<GeminiClient> _logger;
-        private const string BaseUrl = "https://generativelanguage.googleapis.com/v1";
-        
-        public GeminiClient(HttpClient httpClient, ILogger<GeminiClient> logger)
+        private readonly string _baseUrl;
+        private readonly string? _modelOverride;
+
+        public GeminiClient(HttpClient httpClient, ILogger<GeminiClient> logger, IConfiguration configuration)
         {
             _httpClient = httpClient;
             _logger = logger;
+
+            var apiVersion = configuration["Gemini:ApiVersion"];
+            if (string.IsNullOrWhiteSpace(apiVersion)) apiVersion = GeminiDefaults.ApiVersion;
+            _baseUrl = $"https://generativelanguage.googleapis.com/{apiVersion.Trim()}";
+
+            var model = configuration["Gemini:Model"];
+            _modelOverride = string.IsNullOrWhiteSpace(model) ? null : model.Trim();
         }
-        
+
         public async Task<GeminiResponse> GenerateContentAsync(GeminiRequest request)
         {
             try
             {
-                var url = $"{BaseUrl}/models/{request.Model}:generateContent?key={request.ApiKey}";
+                var model = _modelOverride ?? request.Model;
+                var url = $"{_baseUrl}/models/{model}:generateContent?key={request.ApiKey}";
                 
                 var payload = new
                 {
@@ -45,7 +68,10 @@ namespace HDScheduler.API.Services.AI
                         temperature = request.Temperature,
                         topK = request.TopK,
                         topP = request.TopP,
-                        maxOutputTokens = request.MaxOutputTokens
+                        // Current Gemini models spend part of maxOutputTokens on internal
+                        // "thinking" before writing the answer, so the callers' small limits
+                        // (500-1000) cut replies off mid-sentence. Add headroom for that.
+                        maxOutputTokens = request.MaxOutputTokens + GeminiDefaults.ThinkingTokenHeadroom
                     },
                     safetySettings = new[]
                     {
@@ -61,7 +87,7 @@ namespace HDScheduler.API.Services.AI
                 if (!response.IsSuccessStatusCode)
                 {
                     var error = await response.Content.ReadAsStringAsync();
-                    _logger.LogError("Gemini API error: {StatusCode} - {Error}", response.StatusCode, error);
+                    _logger.LogError("Gemini API error for model {Model}: {StatusCode} - {Error}", model, response.StatusCode, error);
                     throw new HttpRequestException($"Gemini API error: {response.StatusCode}");
                 }
                 
@@ -73,8 +99,13 @@ namespace HDScheduler.API.Services.AI
                 }
                 
                 var candidate = result.Candidates[0];
-                var text = candidate.Content?.Parts?[0]?.Text ?? string.Empty;
-                
+                // Parts can be missing or empty (e.g. the reply was cut off by maxOutputTokens)
+                var text = string.Concat((candidate.Content?.Parts ?? Array.Empty<Part>()).Select(p => p.Text));
+                if (candidate.FinishReason == "MAX_TOKENS")
+                {
+                    _logger.LogWarning("Gemini reply for model {Model} was cut off by maxOutputTokens", model);
+                }
+
                 return new GeminiResponse
                 {
                     Text = text,
@@ -99,7 +130,7 @@ namespace HDScheduler.API.Services.AI
                 var testRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = "Test",
                     MaxOutputTokens = 10
                 };
@@ -118,7 +149,7 @@ namespace HDScheduler.API.Services.AI
     public class GeminiRequest
     {
         public string ApiKey { get; set; } = string.Empty;
-        public string Model { get; set; } = "gemini-2.0-flash";
+        public string Model { get; set; } = GeminiDefaults.Model;
         public string Prompt { get; set; } = string.Empty;
         public double Temperature { get; set; } = 0.3;
         public int TopK { get; set; } = 40;

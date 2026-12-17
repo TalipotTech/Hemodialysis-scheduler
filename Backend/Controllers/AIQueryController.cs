@@ -177,7 +177,7 @@ Now parse the user's query and respond with ONLY the JSON:";
             var geminiRequest = new GeminiRequest
             {
                 ApiKey = DecryptApiKey(settings.EncryptedApiKey),
-                Model = "gemini-2.0-flash",
+                Model = GeminiDefaults.Model,
                 Prompt = promptText,
                 Temperature = 0.3,
                 MaxOutputTokens = 1000
@@ -297,7 +297,7 @@ Now parse the user's query and respond with ONLY the JSON:";
             var geminiRequest = new GeminiRequest
             {
                 ApiKey = apiKey,
-                Model = "gemini-2.0-flash",
+                Model = GeminiDefaults.Model,
                 Prompt = promptText,
                 Temperature = 0.5,
                 MaxOutputTokens = 500

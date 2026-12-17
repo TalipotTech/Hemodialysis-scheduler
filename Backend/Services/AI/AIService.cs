@@ -88,7 +88,7 @@ namespace HDScheduler.API.Services.AI
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.7,
                     MaxOutputTokens = 2000
@@ -102,7 +102,7 @@ namespace HDScheduler.API.Services.AI
                 var cost = CalculateCost(inputChars, outputChars);
                 
                 var recommendation = ParseGeminiResponse(geminiResponse.Text, availableSlots, targetDate);
-                recommendation.ModelUsed = "gemini-2.0-flash";
+                recommendation.ModelUsed = GeminiDefaults.Model;
                 recommendation.ProcessingTimeMs = (int)stopwatch.ElapsedMilliseconds;
                 recommendation.Cost = cost;
                 

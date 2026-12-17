@@ -178,7 +178,7 @@ namespace HDScheduler.API.Services.AI
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.3,
                     MaxOutputTokens = 800

@@ -112,10 +112,14 @@ public class ScheduleRepository : IScheduleRepository
     // Natural Language Query support methods
     public async Task<List<int>> GetOccupiedBeds(DateTime date, int? slotId)
     {
-        var query = @"SELECT DISTINCT BedNumber FROM BedAssignments 
-                     WHERE CAST(AssignmentDate AS DATE) = CAST(@Date AS DATE)
-                     AND IsActive = 1";
-        
+        // Sessions live in HDSchedule (BedAssignments is only written by the legacy
+        // /api/schedule/assign endpoint and is normally empty). A bed is occupied
+        // while its session has not been discharged / moved to history.
+        var query = @"SELECT DISTINCT BedNumber FROM HDSchedule
+                     WHERE CAST(SessionDate AS DATE) = CAST(@Date AS DATE)
+                     AND BedNumber IS NOT NULL
+                     AND IsDischarged = 0 AND IsMovedToHistory = 0";
+
         if (slotId.HasValue)
         {
             query += " AND SlotID = @SlotId";
@@ -130,24 +134,23 @@ public class ScheduleRepository : IScheduleRepository
     {
         var query = @"
             SELECT 
-                ba.PatientID,
+                h.PatientID,
                 p.Name AS PatientName,
-                ba.BedNumber,
-                ba.SlotID,
+                ISNULL(h.BedNumber, 0) AS BedNumber,
+                h.SlotID,
                 s.SlotName,
-                CONVERT(VARCHAR(8), s.StartTime, 108) + ' - ' + CONVERT(VARCHAR(8), s.EndTime, 108) AS SessionTime
-            FROM BedAssignments ba
-            INNER JOIN Patients p ON ba.PatientID = p.PatientID
-            INNER JOIN Slots s ON ba.SlotID = s.SlotID
-            WHERE CAST(ba.AssignmentDate AS DATE) = CAST(@Date AS DATE)
-            AND ba.IsActive = 1";
+                CONVERT(VARCHAR(5), s.StartTime, 108) + ' - ' + CONVERT(VARCHAR(5), s.EndTime, 108) AS SessionTime
+            FROM HDSchedule h
+            INNER JOIN Patients p ON h.PatientID = p.PatientID
+            INNER JOIN Slots s ON h.SlotID = s.SlotID
+            WHERE CAST(h.SessionDate AS DATE) = CAST(@Date AS DATE)";
 
         if (slotId.HasValue)
         {
-            query += " AND ba.SlotID = @SlotId";
+            query += " AND h.SlotID = @SlotId";
         }
 
-        query += " ORDER BY ba.SlotID, ba.BedNumber";
+        query += " ORDER BY h.SlotID, h.BedNumber";
 
         using var connection = _context.CreateConnection();
         var patients = await connection.QueryAsync<ScheduledPatientInfo>(query, new { Date = date, SlotId = slotId });
@@ -161,13 +164,12 @@ public class ScheduleRepository : IScheduleRepository
                 s.SlotID,
                 s.SlotName,
                 s.MaxBeds AS TotalBeds,
-                COUNT(ba.BedNumber) AS OccupiedBeds,
-                s.MaxBeds - COUNT(ba.BedNumber) AS AvailableBeds,
-                CAST(COUNT(ba.BedNumber) * 100.0 / s.MaxBeds AS DECIMAL(5,2)) AS UtilizationRate
+                COUNT(h.ScheduleID) AS OccupiedBeds,
+                s.MaxBeds - COUNT(h.ScheduleID) AS AvailableBeds,
+                CAST(COUNT(h.ScheduleID) * 100.0 / NULLIF(s.MaxBeds, 0) AS DECIMAL(5,2)) AS UtilizationRate
             FROM Slots s
-            LEFT JOIN BedAssignments ba ON s.SlotID = ba.SlotID 
-                AND CAST(ba.AssignmentDate AS DATE) = CAST(@Date AS DATE)
-                AND ba.IsActive = 1
+            LEFT JOIN HDSchedule h ON s.SlotID = h.SlotID
+                AND CAST(h.SessionDate AS DATE) = CAST(@Date AS DATE)
             GROUP BY s.SlotID, s.SlotName, s.MaxBeds
             ORDER BY s.SlotID";
 
@@ -180,20 +182,18 @@ public class ScheduleRepository : IScheduleRepository
     {
         var query = @"
             SELECT 
-                ba.PatientID,
+                h.PatientID,
                 p.Name AS PatientName,
-                ba.AssignmentDate AS ScheduledDate,
+                h.SessionDate AS ScheduledDate,
                 s.SlotName,
-                ba.BedNumber,
-                'No-Show' AS Status
-            FROM BedAssignments ba
-            INNER JOIN Patients p ON ba.PatientID = p.PatientID
-            INNER JOIN Slots s ON ba.SlotID = s.SlotID
-            WHERE ba.AssignmentDate BETWEEN @DateFrom AND @DateTo
-            AND ba.IsActive = 1
-            AND ba.DischargedAt IS NULL
-            AND ba.AssignmentDate < GETDATE()
-            ORDER BY ba.AssignmentDate DESC";
+                ISNULL(h.BedNumber, 0) AS BedNumber,
+                ISNULL(NULLIF(h.MissedReason, ''), 'Missed') AS Status
+            FROM HDSchedule h
+            INNER JOIN Patients p ON h.PatientID = p.PatientID
+            INNER JOIN Slots s ON h.SlotID = s.SlotID
+            WHERE CAST(h.SessionDate AS DATE) BETWEEN CAST(@DateFrom AS DATE) AND CAST(@DateTo AS DATE)
+            AND h.IsMissed = 1
+            ORDER BY h.SessionDate DESC";
 
         using var connection = _context.CreateConnection();
         var missed = await connection.QueryAsync<MissedAppointmentInfo>(query, new { DateFrom = dateFrom, DateTo = dateTo });

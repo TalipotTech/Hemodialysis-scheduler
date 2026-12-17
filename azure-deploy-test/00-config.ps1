@@ -23,14 +23,17 @@ $SwaLocation     = "eastasia"
 # region"), so the App Service Plan + Web App go to the nearest region that
 # reliably provisions F1 Linux. SQL stays in $Location; SWA stays in $SwaLocation.
 # On subscription bf63bf6c-... Southeast Asia has an F1 quota of 0
-# ("Operation cannot be completed without additional quota"); East Asia works.
-$AppLocation     = "eastasia"
+# ("Operation cannot be completed without additional quota"). East Asia
+# accepts F1 but is Hong Kong, where Google's Gemini API refuses calls
+# ("User location is not supported for the API use"), which breaks the AI
+# assistant. South India accepts F1 and is served by Gemini.
+$AppLocation     = "southindia"
 
 # ---- Resource group (NEW, separate from EnsateBlogRG) ----
 $ResourceGroup   = "HDSchedulerTestRG"
 
 # ---- Resource names (hds-test-* so they never collide with hds-dev-*) ----
-$AppServicePlan  = "hds-test-plan"
+$AppServicePlan  = "hds-test-plan-2"       # South India (the first plan, hds-test-plan, was East Asia)
 # "hds-test-api" is globally taken by the earlier talipot.in deployment, so this
 # subscription uses a suffixed name.
 $WebAppName      = "hds-test-api-ngx6lu"   # -> https://hds-test-api-ngx6lu.azurewebsites.net

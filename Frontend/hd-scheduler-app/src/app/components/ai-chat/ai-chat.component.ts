@@ -179,10 +179,25 @@ export class AIChatComponent implements OnInit {
     return Object.keys(obj);
   }
 
+  /** A non-empty array of records, shown as a table. */
+  isRowList(value: any): boolean {
+    return Array.isArray(value) && value.length > 0 && value.every(v => v !== null && typeof v === 'object' && !Array.isArray(v));
+  }
+
+  /** Keys of a result object whose values are lists of records (each gets a table). */
+  getListKeys(obj: any): string[] {
+    return this.getObjectKeys(obj).filter(key => this.isRowList(obj[key]));
+  }
+
+  /** Keys of a result object shown as plain label/value rows. */
+  getSimpleKeys(obj: any): string[] {
+    return this.getObjectKeys(obj).filter(key => !this.isRowList(obj[key]));
+  }
+
   formatFieldName(key: string): string {
-    // Convert camelCase or snake_case to Title Case
+    // Convert camelCase or snake_case to Title Case ("patientID" -> "Patient ID")
     return key
-      .replace(/([A-Z])/g, ' $1') // Add space before capital letters
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2') // Space between a lower-case letter and a capital
       .replace(/_/g, ' ') // Replace underscores with spaces
       .replace(/^./, str => str.toUpperCase()) // Capitalize first letter
       .trim();
@@ -192,7 +207,13 @@ export class AIChatComponent implements OnInit {
     if (value === null || value === undefined) return '-';
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
     if (typeof value === 'number') return value.toLocaleString();
-    
+    if (Array.isArray(value)) {
+      return value.length ? value.map(v => this.formatValue(v)).join(', ') : 'None';
+    }
+    if (typeof value === 'object') {
+      return Object.keys(value).map(k => `${this.formatFieldName(k)}: ${this.formatValue(value[k])}`).join(', ');
+    }
+
     // Check if it's a date string
     if (typeof value === 'string') {
       const date = new Date(value);

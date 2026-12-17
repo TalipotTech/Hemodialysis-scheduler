@@ -17,15 +17,16 @@ resources. **Nothing in the existing deployment is changed or overwritten.**
 | Resource group | `HDSchedulerTestRG` | — | — |
 | SQL logical server | `hds-test-sql-xxxxxx` | — | — |
 | SQL database | `hds-test-db` | Free serverless offer (auto-pause), Basic fallback | **$0** (or ~$5/mo) |
-| App Service Plan | `hds-test-plan` | **F1 Free** (Linux) | **$0** |
+| App Service Plan | `hds-test-plan-2` | **F1 Free** (Linux, South India) | **$0** |
 | Web App (API) | `hds-test-api-ngx6lu` | DOTNETCORE 8.0 (pinned, see gotchas) | **$0** |
 | Static Web App (frontend) | `hds-test-frontend` | **Free** | **$0** |
 
 Target region: **Central India** for SQL. The **App Service Plan + Web App run
-in East Asia** — Central India rejects the F1 (Free) Linux plan (*"Plan with
-requested features is not supported in current region"*) and Southeast Asia has
-an F1 quota of 0 on this subscription, so `$AppLocation` in `00-config.ps1`
-points them at the nearest region that provisions F1 Linux here. Static Web App
+in South India** — Central India rejects the F1 (Free) Linux plan (*"Plan with
+requested features is not supported in current region"*), Southeast Asia has
+an F1 quota of 0 on this subscription, and East Asia (Hong Kong) is refused by
+Google's Gemini API, so `$AppLocation` in `00-config.ps1` points them at the
+nearest region that provisions F1 Linux here and can reach Gemini. Static Web App
 metadata also lives in East Asia (nearest SWA region); content still serves
 globally. Expected spend on the $200 credit: **≈ $0** with the free SQL offer,
 or **≈ $5/month** if it falls back to Basic SQL.
@@ -179,10 +180,27 @@ subscription**:
   requested features is not supported in current region"*), and **Southeast
   Asia** has an F1 quota of 0 on this subscription (*"Operation cannot be
   completed without additional quota … Current Limit (F1 App Service
-  instances): 0"*). Fixed by `$AppLocation = "eastasia"` in `00-config.ps1`; SQL
-  stays in `$Location` (Central India). If East Asia stops working, set
+  instances): 0"*). **East Asia** accepts the plan but must not be used (next
+  item). Fixed by `$AppLocation = "southindia"` in `00-config.ps1`; SQL
+  stays in `$Location` (Central India). If South India stops working, set
   `$AppLocation` to another region and re-run step 02 — a failed plan create
   leaves nothing behind, so trying regions one by one is safe.
+- **AI assistant needs a Gemini-supported region.** The API calls Google's
+  Gemini API from wherever the Web App runs. From East Asia (Hong Kong) Google
+  answers *"User location is not supported for the API use"*, and the AI
+  settings page reports that as "Invalid Gemini API key" for any key. The Web
+  App was first created in East Asia (plan `hds-test-plan`) and was moved to
+  South India (plan `hds-test-plan-2`) for this reason. A Web App cannot change
+  region in place: delete it, point `$AppLocation` / `$AppServicePlan` at the
+  new region, then re-run steps 02 and 04. The name, URL and database are kept.
+- **AI tables and model.** `03-init-database.ps1` also runs
+  `Backend/Migrations/001_AI_Integration.sql` and `002_AI_Feature_Suggestions.sql`;
+  without them every `/api/ai/*` call returns 500. The Gemini model is set in one
+  place, `GeminiDefaults.Model` in `Backend/Services/AI/GeminiClient.cs`
+  (app settings `Gemini__Model` / `Gemini__ApiVersion` override it without a
+  rebuild). The API key is entered by an admin at `/admin/ai-settings`. Google's
+  real error for a rejected key is in the Web App log (`az webapp log download`),
+  on the line starting "Gemini API error for model".
 - **Web App name is global.** *"Unable to retrieve details of the existing app
   … app names must be globally unique"* at step `[6/6]` means another
   subscription owns the name. Change `$WebAppName` in `00-config.ps1` and re-run

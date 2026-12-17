@@ -133,6 +133,14 @@
   background: rgba(255, 255, 255, 0.95);
 }
 
+.data-list-title {
+  padding: 10px 16px 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #667eea;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
 .data-table-container {
   overflow-x: auto;
   max-height: 400px;

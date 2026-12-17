@@ -210,7 +210,7 @@ Keep response concise (under 300 words) and actionable.";
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.3,
                     MaxOutputTokens = 500
@@ -263,7 +263,7 @@ Format as structured analysis with clear sections.";
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.3,
                     MaxOutputTokens = 800

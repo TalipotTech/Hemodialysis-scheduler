@@ -108,7 +108,7 @@ Respond in JSON format:
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.5,
                     MaxOutputTokens = 1000

@@ -22,36 +22,24 @@
               
               @if (message.data) {
                 <div class="message-data-card">
-                  @if (isArray(message.data)) {
-                    <div class="data-table-container">
-                      <table class="data-table">
-                        <thead>
-                          <tr>
-                            @for (key of getObjectKeys(message.data[0]); track key) {
-                              <th>{{ formatFieldName(key) }}</th>
-                            }
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (item of message.data; track item) {
-                            <tr>
-                              @for (key of getObjectKeys(item); track key) {
-                                <td>{{ formatValue(item[key]) }}</td>
-                              }
-                            </tr>
-                          }
-                        </tbody>
-                      </table>
-                    </div>
+                  @if (isRowList(message.data)) {
+                    <ng-container *ngTemplateOutlet="rowTable; context: { $implicit: message.data }"></ng-container>
                   } @else {
-                    <div class="data-details">
-                      @for (key of getObjectKeys(message.data); track key) {
-                        <div class="data-row">
-                          <span class="data-label">{{ formatFieldName(key) }}:</span>
-                          <span class="data-value">{{ formatValue(message.data[key]) }}</span>
-                        </div>
-                      }
-                    </div>
+                    @if (getSimpleKeys(message.data).length > 0) {
+                      <div class="data-details">
+                        @for (key of getSimpleKeys(message.data); track key) {
+                          <div class="data-row">
+                            <span class="data-label">{{ formatFieldName(key) }}:</span>
+                            <span class="data-value">{{ formatValue(message.data[key]) }}</span>
+                          </div>
+                        }
+                      </div>
+                    }
+                    <!-- Lists of records (patients, slots, appointments) get their own table -->
+                    @for (key of getListKeys(message.data); track key) {
+                      <div class="data-list-title">{{ formatFieldName(key) }}</div>
+                      <ng-container *ngTemplateOutlet="rowTable; context: { $implicit: message.data[key] }"></ng-container>
+                    }
                   }
                 </div>
               }
@@ -155,3 +143,26 @@
     </mat-card-content>
   </mat-card>
 </div>
+
+<ng-template #rowTable let-rows>
+  <div class="data-table-container">
+    <table class="data-table">
+      <thead>
+        <tr>
+          @for (key of getObjectKeys(rows[0]); track key) {
+            <th>{{ formatFieldName(key) }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of rows; track $index) {
+          <tr>
+            @for (key of getObjectKeys(rows[0]); track key) {
+              <td>{{ formatValue(item[key]) }}</td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

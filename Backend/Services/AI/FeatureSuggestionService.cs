@@ -20,7 +20,7 @@ namespace HDScheduler.API.Services.AI
         private readonly IGeminiClient _geminiClient;
         private readonly IAIRepository _aiRepository;
         private readonly ILogger<FeatureSuggestionService> _logger;
-        private const string AI_MODEL_VERSION = "Gemini-2.0-Flash";
+        private const string AI_MODEL_VERSION = GeminiDefaults.Model;
 
         public FeatureSuggestionService(
             DapperContext context,
@@ -57,7 +57,7 @@ namespace HDScheduler.API.Services.AI
                 var geminiRequest = new GeminiRequest
                 {
                     ApiKey = apiKey,
-                    Model = "gemini-2.0-flash",
+                    Model = GeminiDefaults.Model,
                     Prompt = prompt,
                     Temperature = 0.7,
                     MaxOutputTokens = 2000

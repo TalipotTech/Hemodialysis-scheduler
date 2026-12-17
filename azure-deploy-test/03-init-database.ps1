@@ -2,7 +2,8 @@
 # Step 3 - Create schema + seed data in the new Azure SQL DB
 # ============================================================
 # Requires sqlcmd:  winget install Microsoft.SqlServerCommandLineTools
-# Runs the SQL Server scripts from ..\Database\SqlServer in order.
+# Runs the SQL Server scripts from ..\Database\SqlServer in order, then the
+# two AI migrations from ..\Backend\Migrations.
 # ============================================================
 . "$PSScriptRoot\00-config.ps1"
 
@@ -15,7 +16,18 @@ if (-not (Test-Path $sqlDir)) {
 }
 
 # Run in filename order: 01_CreateSchema, 02_SeedData, 03_*, 04_*
-$scripts = Get-ChildItem -Path $sqlDir -Filter *.sql | Sort-Object Name
+$scripts = @(Get-ChildItem -Path $sqlDir -Filter *.sql | Sort-Object Name)
+
+# The AI assistant's tables (AISettings, AIUsageLogs, AIFeatureSuggestions,
+# AutocompleteCache) are NOT in ..\Database\SqlServer - they live in the
+# backend's own migrations folder. Without them every /api/ai/* call returns
+# 500 and the assistant silently produces no answer. Both are idempotent.
+$aiDir = Join-Path $PSScriptRoot "..\Backend\Migrations"
+foreach ($name in @("001_AI_Integration.sql", "002_AI_Feature_Suggestions.sql")) {
+    $path = Join-Path $aiDir $name
+    if (Test-Path $path) { $scripts += Get-Item $path }
+    else { Write-Host "  [WARN] AI migration not found: $path" -ForegroundColor Yellow }
+}
 
 if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
     Write-Host "  [ERROR] sqlcmd not found. Install it with:" -ForegroundColor Red
