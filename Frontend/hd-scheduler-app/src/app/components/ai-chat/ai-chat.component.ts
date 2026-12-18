@@ -195,6 +195,7 @@ export class AIChatComponent implements OnInit {
   }
 
   formatFieldName(key: string): string {
+    if (key.toLowerCase() === 'mrn') return 'MRN';
     // Convert camelCase or snake_case to Title Case ("patientID" -> "Patient ID")
     return key
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2') // Space between a lower-case letter and a capital

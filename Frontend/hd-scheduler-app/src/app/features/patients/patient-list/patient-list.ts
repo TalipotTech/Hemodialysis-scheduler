@@ -26,6 +26,7 @@ import { ScheduleService } from '../../../core/services/schedule.service';
 import { ReservationService } from '../../../core/services/reservation.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Patient } from '../../../core/models/patient.model';
+import { AiAssistantPanelComponent } from '../../../shared/components/ai-assistant-panel/ai-assistant-panel.component';
 import { environment } from '../../../../environments/environment.development';
 
 @Component({
@@ -49,7 +50,8 @@ import { environment } from '../../../../environments/environment.development';
     TabModule,
     TooltipModule,
     TextBoxModule,
-    PatientInfoDialogComponent
+    PatientInfoDialogComponent,
+    AiAssistantPanelComponent
   ],
   providers: [PageService, SortService, FilterService, ToolbarService, ExcelExportService, PdfExportService],
   templateUrl: './patient-list.html',

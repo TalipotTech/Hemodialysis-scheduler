@@ -18,6 +18,7 @@ import { DailyScheduleResponse, SlotSchedule, BedStatus } from '../../../core/mo
 import { ApiResponse } from '../../../core/models/user.model';
 import { BedFormatterService } from '../../../services/bed-formatter.service';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialogs/confirm-dialog.component';
+import { AiAssistantPanelComponent } from '../../../shared/components/ai-assistant-panel/ai-assistant-panel.component';
 
 @Component({
   selector: 'app-schedule-grid',
@@ -32,7 +33,8 @@ import { ConfirmDialogComponent, ConfirmDialogData } from '../../../shared/dialo
     SwitchModule,
     ToastModule,
     TabModule,
-    TooltipModule
+    TooltipModule,
+    AiAssistantPanelComponent
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   templateUrl: './schedule-grid.html',
